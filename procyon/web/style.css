@@ -437,6 +437,10 @@ body.js8 .hdr-progress { display: none; }   /* FT8/FT4's QSO steps mean nothing 
 .mrow input:focus { outline: none; border-color: var(--border2); }
 
 .controls { display: grid; grid-template-columns: 1fr 1.25fr auto; gap: 8px; padding: 14px 16px 0; }
+.msgs-row { position: relative; }
+/* on the "All messages" line, right-aligned above Halt */
+#spotBtn { position: absolute; top: 4px; right: 16px; }
+.msgs-wrap summary { margin-right: 140px; }
 .btn {
   border: 1px solid var(--border2); background: var(--surface2); border-radius: 10px;
   padding: 10px 14px; font-weight: 600; font-size: 13.5px;
