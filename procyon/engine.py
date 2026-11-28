@@ -180,6 +180,7 @@ class Engine:
         self.tx_info = None
         self.newer = None             # {"version", "url"} when a newer release is out
         self.tune_task = None
+        self.poll_task = None
         self._halt = asyncio.Event()
         self._warned = ""
 
@@ -409,27 +410,42 @@ class Engine:
             return name
 
     async def _capture(self):
-        try:
-            # A missing input would quietly record from another device: wait for
-            # it instead (it may just be unplugged), checking every few seconds.
-            while (dev := self._device("in")) is None:
-                msg = (f"The audio input “{self.s['audio_in']}” isn't connected. "
-                       "Plug it in, or pick your radio's audio in Settings → Audio.")
+        """Record from the audio input for as long as Procyon runs. If the input
+        stops (a sound-card hiccup, RF getting into it, a USB device dropping
+        out), say so and start it again a few seconds later - the waterfall
+        and decoding come back by themselves."""
+        while True:
+            try:
+                # A missing input would quietly record from another device: wait for
+                # it instead (it may just be unplugged), checking every few seconds.
+                while (dev := self._device("in")) is None:
+                    msg = (f"The audio input “{self.s['audio_in']}” isn't connected. "
+                           "Plug it in, or pick your radio's audio in Settings → Audio.")
+                    if self.audio_error != msg:
+                        self.audio_error = msg
+                        log.warning("audio input not found: %s", self.s["audio_in"])
+                        await self.push_state()
+                    await asyncio.sleep(AUDIO_RETRY_SEC)
+                if self.audio_error:
+                    self.audio_error = ""
+                    await self.push_state()
+                await self.audio.capture(dev, self._on_audio)
+                raise RuntimeError("audio input stopped")
+            except asyncio.CancelledError:
+                raise
+            except Exception as e:  # noqa: BLE001
+                msg = f"{e} - starting it again"
                 if self.audio_error != msg:
                     self.audio_error = msg
-                    log.warning("audio input not found: %s", self.s["audio_in"])
                     await self.push_state()
+                log.error("audio input: %s; starting it again in %d s", e, AUDIO_RETRY_SEC)
                 await asyncio.sleep(AUDIO_RETRY_SEC)
-            if self.audio_error:
-                self.audio_error = ""
-                await self.push_state()
-            await self.audio.capture(dev, self._on_audio)
-        except asyncio.CancelledError:
-            raise
-        except Exception as e:  # noqa: BLE001
-            self.audio_error = str(e)
-            log.error("audio input: %s", e)
-            await self.push_state()
+                # A USB sound card may have dropped out and come back: look again
+                # (never while transmitting - that would cut the audio off).
+                while self.tx_task or self.tune_task:
+                    await asyncio.sleep(0.5)
+                if hasattr(self.audio, "refresh"):
+                    self.audio.refresh()
 
     async def _demo_reader(self):
         n = int(time.time() * FS)
@@ -520,16 +536,24 @@ class Engine:
                     self._udp_status()
                 if now - last_poll > 2:
                     last_poll = now
-                    if self.rig.enabled:
-                        was = (self.rig.up, self.rig.freq, self.rig.error)
-                        await self.rig.poll()
-                        if self.rig.up and not was[0]:
-                            await self._apply_rig_mode()   # just connected
-                        if was != (self.rig.up, self.rig.freq, self.rig.error):
-                            await self._new_band(band_of(self.dial))   # tuned on the radio itself
-                            await self.push_state()
+                    # Asked on the side: a slow radio (or one that's off) must
+                    # never hold up the cycle timing, decoding or transmitting.
+                    if self.rig.enabled and (self.poll_task is None or self.poll_task.done()):
+                        self.poll_task = asyncio.create_task(self._poll_rig())
             except Exception:  # noqa: BLE001
                 log.exception("scheduler")
+
+    async def _poll_rig(self):
+        try:
+            was = (self.rig.up, self.rig.freq, self.rig.error)
+            await self.rig.poll()
+            if self.rig.up and not was[0]:
+                await self._apply_rig_mode()   # just connected
+            if was != (self.rig.up, self.rig.freq, self.rig.error):
+                await self._new_band(band_of(self.dial))   # tuned on the radio itself
+                await self.push_state()
+        except Exception:  # noqa: BLE001
+            log.exception("radio poll")
 
     # --------------------------------------------------------------- decode
 
