@@ -102,6 +102,20 @@ RIGCTLD = ("rigctld", "rigctld-wsjtx", "rigctld-ws")
 BUNDLED_HAMLIB = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "hamlib", "bin")
 
 
+def leftover_rigctld_command(folder: str = BUNDLED_HAMLIB):
+    """Windows: the command that stops rigctld copies still running from
+    Procyon's own Hamlib folder - left behind when Procyon was closed by force
+    (Task Manager, a crash). Such a copy keeps the radio's COM port and blocks
+    installing an update. Other programs' rigctld (WSJT-X, ...) is never
+    touched: only one started from this exact folder. None elsewhere."""
+    if not IS_WINDOWS or not os.path.isdir(folder):
+        return None
+    where = os.path.join(folder, "").replace("'", "''")
+    return ["powershell", "-NoProfile", "-NonInteractive", "-Command",
+            "Get-Process rigctld -ErrorAction SilentlyContinue | "
+            f"Where-Object {{ $_.Path -like '{where}*' }} | Stop-Process -Force"]
+
+
 def find_tool(*names: str) -> str | None:
     """Find a program by any of its names: Procyon's own Hamlib first (Windows
     build), then the PATH, then the WSJT-X installation (which bundles jt9,

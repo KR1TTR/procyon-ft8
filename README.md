@@ -2,7 +2,7 @@
 
 <img src="procyon/web/icon.svg" alt="" width="96">
 
-**Version 1.0.2** · 19 November 2026
+**Version 1.0.3** · 28 November 2026
 Created by **Justin Stapleton, KR1TTR**, with **Claude Code** (Claude Opus 5.5).
 
 A simpler, friendlier FT8 station (FT4 too, as a beta), with a clean, modern
@@ -322,6 +322,24 @@ across automatically on first start.)
 - **FT8 and FT4 only** for now; other modes are on the roadmap.
 
 ## Changes
+
+1.0.3 (28 November 2026):
+
+- **The waterfall no longer freezes for good.** If the sound card's input
+  stops for a moment (a hiccup, RF getting into it, a USB sound card
+  dropping out), Procyon says so and starts it again by itself a few
+  seconds later; before, the waterfall and decoding stayed stopped until
+  Procyon was restarted. On Windows and Mac a short hold-up inside Procyon
+  could also be taken for a stopped input - not any more.
+- **A slow radio no longer holds up the timing.** Procyon asks the radio for
+  its frequency on the side, so slow radio control (or a radio that's
+  switched off) can't delay decoding or transmitting.
+- **Windows: updating works after Procyon was closed by force.** Its
+  radio-control helper (rigctld) could be left running, holding the radio's
+  COM port and stopping the installer ("Error opening file for writing ...
+  libhamlib-4.dll"). Procyon and the installer now stop that leftover copy
+  (only Procyon's own - never another program's).
+  Thanks to Jim Curley, KE8EON, for the reports.
 
 1.0.2 (19 November 2026):
 

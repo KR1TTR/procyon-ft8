@@ -5,7 +5,7 @@ import logging
 import re
 import time
 
-from .system import NO_WINDOW, find_tool, serial_access_problem, RIGCTLD
+from .system import NO_WINDOW, find_tool, leftover_rigctld_command, serial_access_problem, RIGCTLD
 
 log = logging.getLogger("procyon.rig")
 
@@ -32,6 +32,7 @@ class Rig:
         self._daemon_log: list[str] = []     # rigctld's last few messages, for explaining failures
         self._logged_at: dict[str, float] = {}   # message -> when it last went into the log
         self._hidden = 0                     # repeats not written since the last summary
+        self._cleared = False                # leftover rigctld checked for (Windows, once per run)
         self._hidden_since = 0.0
 
     @property
@@ -60,6 +61,9 @@ class Rig:
                 args += ["-s", str(s["rig_baud"])]
             if s.get("ptt") in ("rts", "dtr") and s.get("rig_device"):
                 args += ["-P", s["ptt"].upper(), "-p", s["rig_device"]]
+            if not self._cleared:
+                self._cleared = True
+                await self._stop_leftover()
             log.info("starting %s", " ".join(args))
             self._daemon_log = []
             self._daemon = await asyncio.create_subprocess_exec(
@@ -69,6 +73,19 @@ class Rig:
             await asyncio.sleep(1.0)
             if self._daemon.returncode is not None:     # rigctld gave up straight away
                 self.error = self._why() or "rigctld stopped - check the radio model, port and baud"
+
+    async def _stop_leftover(self):
+        """Once per run (Windows): stop a rigctld left over from a Procyon that
+        was closed by force - it would still hold the radio's COM port."""
+        cmd = leftover_rigctld_command()
+        if not cmd:
+            return
+        try:
+            proc = await asyncio.create_subprocess_exec(
+                *cmd, stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.DEVNULL, **NO_WINDOW)
+            await asyncio.wait_for(proc.wait(), 15)
+        except Exception as e:  # noqa: BLE001 - not finding PowerShell etc. is no reason to stop
+            log.info("couldn't check for a leftover rigctld: %s", e)
 
     async def _drain(self, proc):
         """Keep rigctld's messages: they say why a radio won't connect."""

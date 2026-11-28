@@ -24,6 +24,7 @@ import numpy as np
 from .system import IS_WINDOWS
 
 log = logging.getLogger("procyon.audio")
+AUDIO_SILENT_SEC = 5   # no audio from the sound card for this long = the input stopped
 FS = 12000
 
 
@@ -256,6 +257,17 @@ class PortAudio:
         import sounddevice as sd  # noqa: PLC0415 - only needed for this backend
         self.sd = sd
 
+    def refresh(self):
+        """Read the list of sound devices again: PortAudio keeps the list from
+        when it started, so a USB sound card that dropped out and came back
+        would otherwise never be found. Only call it when nothing is playing
+        (it closes every open stream)."""
+        try:
+            self.sd._terminate()
+            self.sd._initialize()
+        except Exception as e:  # noqa: BLE001
+            log.warning("couldn't re-read the sound devices: %s", e)
+
     def _hostapi(self):
         """WASAPI on Windows (full device names, modern); otherwise the default."""
         apis = self.sd.query_hostapis()
@@ -309,7 +321,10 @@ class PortAudio:
         loop = asyncio.get_running_loop()
         queue: asyncio.Queue = asyncio.Queue()
 
+        heard = [time.monotonic()]   # when PortAudio last delivered audio (its own thread)
+
         def callback(indata, frames, t, status):  # PortAudio's thread
+            heard[0] = time.monotonic()
             loop.call_soon_threadsafe(queue.put_nowait, indata[:, 0].copy())
 
         rs = Resampler(rate)
@@ -320,9 +335,14 @@ class PortAudio:
         with stream:
             while True:
                 try:
-                    block = await asyncio.wait_for(queue.get(), 5)
+                    block = await asyncio.wait_for(queue.get(), 1)
                 except asyncio.TimeoutError:
-                    raise RuntimeError(f"no audio arriving from {info['name']}") from None
+                    # Judged by when PortAudio last delivered, not by this wait:
+                    # if Procyon itself was held up for a few seconds, the audio
+                    # kept arriving meanwhile and the input is fine.
+                    if time.monotonic() - heard[0] > AUDIO_SILENT_SEC:
+                        raise RuntimeError(f"no audio arriving from {info['name']}") from None
+                    continue
                 out = rs.process(block)
                 await on_audio(np.clip(out * 32768, -32768, 32767).astype(np.int16), time.time())
 

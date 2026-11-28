@@ -65,12 +65,33 @@ VIAddVersionKey "LegalCopyright" "GNU General Public License v3"
   python_done:
 !macroend
 
+; Procyon's radio-control helper (Hamlib's rigctld.exe) can be left running when
+; Procyon was closed by force (Task Manager, a crash). It locks the Hamlib files,
+; so stop any copy started from THIS folder first (other programs' rigctld is
+; never touched), then move the folder aside; if that still fails, ask.
+!macro MOVE_OLD_HAMLIB
+  IfFileExists "$INSTDIR\hamlib\*.*" 0 hamlib_done
+  nsExec::Exec `powershell -NoProfile -NonInteractive -Command "Get-Process rigctld -ErrorAction SilentlyContinue | Where-Object { $$_.Path -like '$INSTDIR\hamlib\bin\*' } | Stop-Process -Force"`
+  Pop $0
+  Sleep 1000
+  move_hamlib:
+  RMDir /r "$INSTDIR\hamlib.old"
+  ClearErrors
+  Rename "$INSTDIR\hamlib" "$INSTDIR\hamlib.old"
+  IfErrors 0 hamlib_moved
+  MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "Procyon's radio-control helper (rigctld.exe) is still running.$\r$\n$\r$\nRestart Windows, or end rigctld.exe in Task Manager (Details tab), then click Retry." IDRETRY move_hamlib
+  Abort
+  hamlib_moved:
+  RMDir /r "$INSTDIR\hamlib.old"
+  hamlib_done:
+!macroend
+
 Section "Procyon" SecMain
   SectionIn RO
   SetOutPath "$INSTDIR"
   !insertmacro MOVE_OLD_PYTHON
+  !insertmacro MOVE_OLD_HAMLIB
   RMDir /r "$INSTDIR\procyon"   ; no leftovers from the version before
-  RMDir /r "$INSTDIR\hamlib"
   File /r "${SRC}\*"
   File "procyon.ico"
   WriteUninstaller "$INSTDIR\Uninstall Procyon.exe"
@@ -114,8 +135,8 @@ FunctionEnd
 ; in case someone installed into a folder holding other files.
 Section "Uninstall"
   !insertmacro MOVE_OLD_PYTHON
+  !insertmacro MOVE_OLD_HAMLIB
   RMDir /r "$INSTDIR\procyon"
-  RMDir /r "$INSTDIR\hamlib"
   Delete "$INSTDIR\Procyon.bat"
   Delete "$INSTDIR\Procyon DEMO ONLY - no radio.bat"
   Delete "$INSTDIR\README.txt"
