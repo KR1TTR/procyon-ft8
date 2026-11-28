@@ -6,8 +6,9 @@
 // Like JS8Call, the text starts with the call or @group it's for; the radio
 // adds our own call.
 //
-// Nothing goes out by itself: answers to SNR? / GRID? etc. are put in the
-// typing box (this.suggest) and only sent when you press Send.
+// Answers to GRID? / INFO? etc. are put in the typing box (this.suggest) and
+// only sent when you press Send. Inside Procyon, SNR? (and, when switched on,
+// heard heartbeats) are answered by Procyon itself - see js8/auto.py.
 'use strict';
 
 class ChatStation {
@@ -94,6 +95,7 @@ class ChatStation {
       'HEARING?': [`HEARING ${top.join(' ') || 'NONE'}`, `${from} asked who you're hearing`],
       'HEARTBEAT': [`HEARTBEAT SNR ${JS8.fmtSnr(snr)}`, `${from} sent you a heartbeat`],
     };
+    if (p.cmd === 'SNR?' && p.body === 'SNR?' && this.autoSnr) return;   // Procyon answers it by itself
     const r = replies[p.cmd];
     if (r) this.suggest = { to: from, text: r[0], why: r[1] };
   }

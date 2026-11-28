@@ -375,3 +375,10 @@ dialog#logDlg::backdrop { background: var(--backdrop); }
 #spotBtn { padding: 4px 10px; }
 .spot-note { font-size: 11.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .spot-note.warn { color: var(--me); }
+
+/* automatic answers: the "Answer heartbeats" switch and the "auto" tag on what Procyon sent by itself */
+#autoChip { padding: 3px 10px; }
+#autoChip.paused .led { background: var(--me); }
+.auto-tag { font-size: 10px; font-weight: 600; color: var(--rpt); border: 1px solid color-mix(in srgb, var(--rpt) 50%, transparent);
+  border-radius: 4px; padding: 0 4px; margin-left: 4px; vertical-align: 1px; }
+#autoChip[hidden] { display: none; }

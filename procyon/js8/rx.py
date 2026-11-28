@@ -154,6 +154,8 @@ class Js8Rx:
         self.tx = None                   # what Send transmits through (set by the engine), None = listen only
         self.me = {}                     # {"call", "grid", "name"} from Settings (set by the engine)
         self.keyed = None                # keyed(a, b): did WE transmit between band times a and b? (engine)
+        self.on_msg = None               # coroutine fn(msg): each complete message heard (engine: automatic answers)
+        self.auto = None                 # auto(): the automatic-answer switches for hello (engine)
 
     # ---------------------------------------------------------------- plumbing
     def start(self):
@@ -175,7 +177,7 @@ class Js8Rx:
         device, error = self.status()
         return {"type": "hello", "listen_only": not self.tx, "tx": self.tx, "me": self.me, "device": device or "the radio's audio",
                 "speed": self.speed, "error": error or None, "quiet": self.quiet, "level": self.level,
-                "since": self.since}
+                "since": self.since, "auto": self.auto() if self.auto else None}
 
     def welcome(self):
         """For a chat screen that opens (or reloads) while listening: hello + what was heard."""
@@ -250,6 +252,11 @@ class Js8Rx:
                 if kind == "msg":
                     log.info("JS8 %s %+d dB %4d Hz  %s: %s", time.strftime("%H:%M:%S", time.gmtime(t0)),
                              msg["snr"], msg["freq"], msg["from"] or "?", msg["text"])
+            if kind == "msg" and self.on_msg:
+                try:
+                    await self.on_msg(msg)
+                except Exception:  # noqa: BLE001 - an answer that fails mustn't stop listening
+                    log.exception("JS8 automatic answer")
 
     # ------------------------------------------------- waterfall + input level
     async def _wf_loop(self):

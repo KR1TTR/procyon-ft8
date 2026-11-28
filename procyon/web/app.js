@@ -548,6 +548,11 @@ window.addEventListener("message", (e) => {    // the chat screen -> the engine
   // Send / Stop in the chat screen (only ever on the user's click or Esc)
   else if (c.type === "tx") send({ type: "js8_tx", id: c.id, text: c.text, freq: c.freq });
   else if (c.type === "txstop") send({ type: "js8_txstop" });
+  // automatic answers: the "Answer heartbeats" switch, where SNR? answers go, and
+  // "the operator is here" (a click or key press in the chat screen)
+  else if (c.type === "auto") send({ type: "js8_auto", hb: !!c.hb });
+  else if (c.type === "txfreq") send({ type: "js8_txfreq", hz: c.hz });
+  else if (c.type === "active") send({ type: "js8_active" });
   else if (c.type === "count") send({ type: "js8_count", id: c.id, text: c.text });   // frames, nothing sent
   else if (c.type === "log") send({ type: "js8_log", call: c.call, grid: c.grid, rst_sent: c.rst_sent, rst_rcvd: c.rst_rcvd,
                                     name: c.name, comment: c.comment, time_on: c.time_on, freq: c.freq });
@@ -560,6 +565,14 @@ window.addEventListener("message", (e) => {    // the chat screen -> the engine
   }
   if (c.type === "ready") { js8PageSent = ""; toJs8Page(); }
 });
+// A click or key press on this page (outside the chat screen) also says the
+// operator is at the station - JS8 heartbeat answers pause when nobody is.
+let js8ActiveSent = 0;
+for (const ev of ["pointerdown", "keydown", "wheel"]) addEventListener(ev, () => {
+  if (!js8On || !S || Date.now() - js8ActiveSent < 20000) return;
+  js8ActiveSent = Date.now();
+  send({ type: "js8_active" });
+}, { passive: true, capture: true });
 // What the chat screen shows from this page's settings: TX drive, km or miles.
 let js8PageSent = "";
 function toJs8Page() {

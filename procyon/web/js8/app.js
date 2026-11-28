@@ -22,7 +22,7 @@ if (EMBEDDED) {
   if (EMBED.get('grid')) $('myGrid').value = EMBED.get('grid').slice(0, 4);
   if (EMBED.get('palette')) document.documentElement.dataset.palette = EMBED.get('palette');
   // the top bar is hidden here, so its speed buttons move into the waterfall's title too
-  $('wf').closest('.wf-tile').querySelector('.card-head').append($('speedSeg'), $('layoutReset'));
+  $('wf').closest('.wf-tile').querySelector('.card-head').append($('autoChip'), $('speedSeg'), $('layoutReset'));
 }
 
 // Procyon's look (Settings → Themes, saved per device): palette, background
@@ -218,7 +218,7 @@ function bandRows() {
   const rows = withSep(me.band.slice(-200).map(b => [b.old, `
     <div class="brow ${b.hb ? 'hb' : ''} ${b.mine ? 'mine' : ''} ${b.toMe ? 'to-me' : ''} ${b.old ? 'old' : ''}" ${b.mine || b.from === '?' ? '' : `data-call="${b.from}"`}>
       <span class="t">${hhmmss(b.t)}</span><span class="snr" style="--c:${b.mine ? 'var(--tx)' : snrColor(b.snr)}">${b.mine ? 'TX' : JS8.fmtSnr(b.snr)}</span>
-      <span class="hz">${b.mine ? (b.msg?.freq ?? myFreq) : b.freq}</span><span class="text">${fmtText(b.from, b.to, b.body)}</span>
+      <span class="hz">${b.mine ? (b.msg?.freq ?? myFreq) : b.freq}</span><span class="text">${fmtText(b.from, b.to, b.body)}${b.msg?.auto ? ' <span class="auto-tag" title="Procyon answered this automatically">auto</span>' : ''}</span>
     </div>`]));
   for (const [from, a] of me.arriving) {
     const p = JS8.parse(a.text);
@@ -245,7 +245,7 @@ function renderChat() {
       ? `Group <b>${current}</b> · messages to everyone listening for it`
       : `Chatting with <b>${current}</b>${h?.grid ? ` · ${h.grid} · ${dist(h.grid)}` : ''}${h ? ` · last heard ${ago(h.last)} ago` : ''}`;
     const bubbles = withSep((c?.msgs || []).map(m => [m.old, m.dir === 'tx' ? `
-      <div class="bubble tx"><span class="who">You <span class="m">${hhmmss(m.t)}</span></span>${esc(m.body)}${txState(m)}</div>` : `
+      <div class="bubble tx"><span class="who">You <span class="m">${hhmmss(m.t)}${m.auto ? ' · sent automatically' : ''}</span></span>${esc(m.body)}${txState(m)}</div>` : `
       <div class="bubble rx ${m.old ? 'old' : ''}"><span class="who">${m.from} <span class="m">${hhmmss(m.t)} · ${JS8.fmtSnr(m.snr)} dB</span></span>${esc(m.body)}</div>`]));
     // frames still coming in: from this station to us, or to this group
     for (const [from, a] of me.arriving) {
@@ -384,7 +384,7 @@ function setTxFreq(f) {
   myFreq = Math.max(LOW, Math.min(TX_MAX, f));
   const st = link.stations.get('me'); if (st) st.freq = myFreq;
   try { localStorage.setItem(TXF_KEY, String(myFreq)); } catch { /* private window */ }
-  placeTx(); updateMeter();
+  placeTx(); updateMeter(); tellTxFreq();
 }
 let spotNoteTimer = null;
 function spotNote(text, warn) {
@@ -668,6 +668,48 @@ function setHB(on) {
 }
 $('hbChip').onclick = () => setHB(!autoHB);
 
+// ---------------------------------------------------------------- automatic answers (inside Procyon)
+// Procyon answers "SNR?" sent to you by itself. Answering heartbeats is a
+// switch (off every time Procyon starts) and only works while you're at the
+// station: it pauses after IDLE minutes with no click or key press.
+// Heartbeats themselves are only ever sent by hand (the Heartbeat button).
+let autoState = null;           // {snr, hb, idle_sec, active} from Procyon's hello
+function renderAuto() {
+  const b = $('autoChip');
+  if (me) me.autoSnr = !!(live && liveTx && autoState && autoState.snr);
+  b.hidden = !(live && liveTx && autoState);
+  if (b.hidden) return;
+  const idle = autoState.hb && (!autoState.active || Date.now() - autoState.active > autoState.idle_sec * 1000);
+  b.classList.toggle('ok', !!autoState.hb && !idle);
+  b.classList.toggle('paused', !!idle);
+  $('autoLabel').textContent = !autoState.hb ? 'Answer heartbeats: off' : idle ? 'Answer heartbeats: paused' : 'Answer heartbeats: on';
+  const min = Math.round(autoState.idle_sec / 60);
+  b.title = (autoState.hb
+    ? (idle ? `Paused: nothing clicked or typed for ${min} minutes, so you may not be at the station. Click anywhere to go on.` : `Heard heartbeats get an answer with their signal report (like JS8Call), while you're at the station - it pauses after ${min} minutes without a click or key press.`)
+    : 'Click to answer heard heartbeats with their signal report while you are at the station. Off every time Procyon starts.')
+    + ' SNR? questions sent to you are always answered automatically. Procyon never sends heartbeats by itself.';
+}
+$('autoChip').onclick = () => {
+  if (!live || !autoState) return;
+  live.send(JSON.stringify({ type: 'auto', hb: !autoState.hb }));
+};
+let txFreqSent = null;
+function tellTxFreq() {         // where SNR? answers go: your TX mark
+  if (!live || !EMBEDDED || txFreqSent === myFreq) return;
+  txFreqSent = myFreq;
+  live.send(JSON.stringify({ type: 'txfreq', hz: myFreq }));
+}
+let activeSent = 0;
+function noteActive() {         // a click or key press here: you're at the station
+  if (!live || !EMBEDDED || Date.now() - activeSent < 20000) return;
+  activeSent = Date.now();
+  if (autoState) autoState.active = Date.now();
+  live.send(JSON.stringify({ type: 'active' }));
+  renderAuto();
+}
+for (const ev of ['pointerdown', 'keydown', 'wheel']) addEventListener(ev, noteActive, { passive: true, capture: true });
+setInterval(renderAuto, 10000);
+
 // ---------------------------------------------------------------- clock, cycle, waterfall
 $('wfStrip').addEventListener('click', e => {
   const r = $('wf').getBoundingClientRect();
@@ -827,6 +869,9 @@ function handleLive(m, ws) {
         if (me) Object.assign(me, { call: JS8.clean(m.me.call), grid: JS8.clean(m.me.grid || '') || me.grid, name: JS8.clean(m.me.name || '') });
       }
       liveTx = m.tx || null;
+      autoState = m.auto || null;
+      renderAuto();
+      tellTxFreq();
       updateStop();
       $('sendBtn').disabled = !liveTx;
       $('sendBtn').textContent = !liveTx ? 'Listen only' : txTest() ? 'Send (test)' : 'Send';
@@ -841,6 +886,15 @@ function handleLive(m, ws) {
         if (sent) sent.heardBack = true;
         render();
       } else me.hear(m.text, m.from, m.snr, m.freq, m.t);
+    }
+    else if (m.type === 'autotx') {        // Procyon answered SNR? / a heartbeat by itself
+      if (!me) return;
+      const sent = me.send(m.to, m.body);
+      if (!sent) return;
+      Object.assign(sent, { auto: m.kind, freq: m.freq });
+      if (toVal === m.to && JS8.clean($('txt').value) === m.body) $('txt').value = '';   // it's sent already
+      txMsgs.set(m.id, sent);
+      render(); updateStop();
     }
     else if (m.type === 'txplan' || m.type === 'txdone') {
       const sent = txMsgs.get(m.id);

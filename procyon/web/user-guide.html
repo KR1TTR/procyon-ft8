@@ -240,6 +240,13 @@ so short messages get through best.</p>
 <tr><td>Message box</td><td>Type and press <kbd>Enter</kbd> (or <b>Send</b>). The line underneath shows how many frames it takes and how long
   that is on the air. <b>Halt</b> or <kbd>Esc</kbd> stops sending at once. A heartbeat always goes out between 500 and 1000&nbsp;Hz,
   where other JS8 stations send theirs, in a spot nobody is using; your chat frequency stays where you put it.</td></tr>
+<tr><td>Automatic answers</td><td>When a station sends you <b>SNR?</b>, Procyon answers by itself with its signal report
+  (<code>W7XYZ SNR -12</code>), at your TX mark - a person asked, so the answer may go out even when you've stepped away.
+  <b>Answer heartbeats</b> (in the waterfall's title) does the same for heartbeats you hear
+  (<code>W7XYZ HEARTBEAT SNR -12</code>, between 500 and 1000&nbsp;Hz). It is <b>off every time Procyon starts</b>, and it only
+  answers while you're at the station: after <b>10 minutes</b> with no click or key press it shows <b>paused</b> until you
+  click again. It also holds off while a QSO is going on, and never at Turbo. Anything Procyon sent by itself is marked
+  <b>auto</b>. Procyon never sends a heartbeat by itself - only when you press the Heartbeat button.</td></tr>
 <tr><td>Drive</td><td>Your TX audio drive, the same setting as on the FT8 screen. Set it with <b>Tune</b> on the FT8 screen
   while you watch the radio's ALC.</td></tr>
 <tr><td>Log QSO</td><td>On a station's tab. JS8 has no fixed order of messages, so Procyon doesn't log by itself: when you've
@@ -260,7 +267,7 @@ K1ABC:  W7XYZ TNX BOB 73
 W7XYZ:  K1ABC 73 SK</pre>
 <p>Common shorthand: <b>HW CPY?</b> (how do you copy me?), <b>TU</b> / <b>TNX</b> (thanks), <b>BTU</b> (back to you),
 <b>73</b> (best regards), <b>SK</b> (I'm done). No answer? Try a <b>Heartbeat</b> or <b>SNR?</b> first: if anyone replies,
-you're getting out. Procyon never sends anything by itself in JS8 - only when you press Send or a quick button.</p>
+you're getting out. Apart from the automatic answers above, Procyon sends nothing in JS8 unless you press Send or a quick button.</p>
 
 <h2 id="settings">10. Settings, tab by tab</h2>
 <p>The gear icon opens Settings. Press <b>Save</b> to keep changes (a few, marked "this device", apply straight away).

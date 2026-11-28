@@ -31,6 +31,7 @@ from .system import BUNDLED_CTY, NO_WINDOW, find_cty, find_tool, serial_ports, t
 from .udp import WsjtxUdp
 from .js8.rx import JS8_DIALS, SPEEDS as JS8_SPEEDS, Js8Rx
 from .js8 import tx as js8tx
+from .js8.auto import AutoReply as Js8Auto, IDLE_SEC as JS8_IDLE_SEC
 from .rig import Rig
 
 log = logging.getLogger("procyon")
@@ -187,9 +188,14 @@ class Engine:
         self._warned = ""
         # JS8 (ProcyonEX): a Js8Rx while JS8 is picked, else None. While it
         # runs, FT8/FT4 decoding pauses and FT8/FT4 can't transmit. js8tx
-        # sends what the user types (only on Send), through _play.
+        # sends what the user types (only on Send), through _play - and the
+        # automatic answers js8auto decides on (SNR? always; heard heartbeats
+        # only when switched on - off at every start - and the user is here).
         self.js8 = None
         self.js8tx = None
+        self.js8auto = Js8Auto()
+        self.js8_freq = 1500              # the chat screen's TX mark (Hz): where SNR? answers go
+        self._js8_auto_n = 0
 
     # ------------------------------------------------------------ plumbing
 
@@ -1557,6 +1563,8 @@ class Engine:
         self.js8.tx = self._js8_tx_note()
         self.js8.me = self._js8_me()
         self.js8.keyed = lambda a, b: self.js8tx is not None and self.js8tx.overlaps(a, b)
+        self.js8.on_msg = self._js8_heard
+        self.js8.auto = self._js8_auto_info
         self._to_mode_dial()
         log.info("JS8 on, dial %d", self.s["dial_hz"])
         await self.broadcast(self.js8.welcome())
@@ -1592,6 +1600,38 @@ class Engine:
     async def _js8_report(self, obj):
         await self.broadcast({"type": "js8", "m": obj})
 
+    def _js8_auto_info(self):
+        a = self.js8auto
+        return {"snr": True, "hb": a.hb_on, "idle_sec": JS8_IDLE_SEC,
+                "active": int(a.active * 1000) if a.active else None}
+
+    async def _js8_heard(self, msg):
+        """A complete JS8 message was heard: answer it automatically if the rules say so."""
+        a, now = self.js8auto, time.time()
+        busy = self.js8tx is None or self.js8tx.busy
+        r = a.decide(msg, self.s["mycall"], now, speed=self.js8.speed if self.js8 else "Normal", busy=busy)
+        a.note_heard(msg, now)
+        if r is None:
+            return
+        if self.js8 is None or self.js8tx is None or not self.js8.tx or self.s["demo"] or not self.clients:
+            log.info("JS8 automatic %s answer to %s not sent (can't transmit now)", r["kind"], r["to"])
+            return
+        speed = JS8_SPEEDS[self.js8.speed]
+        try:
+            frames = js8tx.frames_for(self.s["mycall"], self.s["mygrid"], r["text"], speed=speed)
+        except ValueError as e:
+            log.info("JS8 automatic answer not sent: %s", e)
+            return
+        width = {"slow": 25, "normal": 50, "fast": 80, "turbo": 160}[speed]
+        freq = self.js8_freq if r["kind"] == "snr" else a.hb_freq(self.js8_freq, width, now)
+        self._js8_auto_n += 1
+        rid = f"auto-{self._js8_auto_n}"
+        to, body = r["text"].split(" ", 1)
+        log.info("JS8 automatic %s answer to %s at %d Hz", r["kind"], r["to"], freq)
+        await self._js8_report({"type": "autotx", "id": rid, "kind": r["kind"], "to": to, "body": body,
+                                "text": r["text"], "freq": freq})
+        self._js8_queue(rid, frames, freq, speed, r["text"])
+
     async def _js8_on_air(self, info):
         self.tx_info = info
         await self.push_state()
@@ -1618,7 +1658,11 @@ class Engine:
         except (TypeError, ValueError):
             freq = 1500
         freq = max(300, min(2950, freq))
-        task = self.js8tx.submit(rid, frames, freq, speed, " ".join(str(m.get("text", "")).upper().split()))
+        self.js8auto.own_sent = self.js8auto.active = time.time()
+        self._js8_queue(rid, frames, freq, speed, " ".join(str(m.get("text", "")).upper().split()))
+
+    def _js8_queue(self, rid, frames, freq, speed, text):
+        task = self.js8tx.submit(rid, frames, freq, speed, text)
         if self.tx_task is not task:
             self.tx_task = task          # shutdown / band change / no-tab guards wait for it
 
@@ -2235,6 +2279,27 @@ class Engine:
                 except Exception:  # noqa: BLE001 - the page falls back to its own estimate
                     n = None
             return {"type": "js8", "m": {"type": "count", "id": m.get("id"), "text": m.get("text"), "n": n}}
+        elif t == "js8_active":
+            # a click or key press on Procyon's page: the operator is at the station
+            was_idle = self.js8auto.idle(time.time())
+            self.js8auto.active = time.time()
+            if was_idle and self.js8 is not None:
+                await self._js8_report(self.js8.hello())
+            return None
+        elif t == "js8_auto":
+            # the "Answer heartbeats" switch (SNR? answers are always on)
+            self.js8auto.hb_on = bool(m.get("hb"))
+            self.js8auto.active = time.time()
+            log.info("JS8 heartbeat answers %s", "on" if self.js8auto.hb_on else "off")
+            if self.js8 is not None:
+                await self._js8_report(self.js8.hello())
+            return None
+        elif t == "js8_txfreq":
+            try:
+                self.js8_freq = int(max(300, min(2950, float(m.get("hz", 1500)))))
+            except (TypeError, ValueError):
+                pass
+            return None
         elif t == "js8_speed":
             if self.js8 is not None:
                 await self.js8.set_speed(str(m.get("speed", "")))
