@@ -209,3 +209,25 @@ def test_silence_while_we_transmit_is_not_called_a_dead_radio():
     assert r._audio_low(-90), "real silence must still be reported"
     r.keyed = None
     assert r._audio_low(-90) and not r._audio_low(-30)
+
+
+def test_half_heard_messages_finish_while_we_send_or_it_is_silent():
+    """User, 2026-11-28: rows in band activity stayed "arriving" for good.
+    A message whose last frame never comes is closed after a few slots - that
+    has to happen in slots we skip too (our own TX, no audio), not only in
+    slots that get decoded."""
+    async def run(keyed, audio):
+        out = []
+
+        async def send(o):
+            out.append(o["m"])
+        rx = Js8Rx(lambda a, b: audio, lambda n: None, lambda: 6000.0 + 4.5,
+                   lambda: 0.0, lambda: ("radio", None), send)
+        rx.speed = "Turbo"                       # 6 s slots: 6000 s = slot 1000
+        rx.keyed = keyed
+        first = js8msg.build_frames("W9XYZ", "EN52", "K1ABC HOW ARE YOU TODAY OM", speed="turbo")[0]
+        assert rx.asm.add(1200, *first, -10, 996) == [("part", rx.asm.open[0])]
+        await rx._one_slot()
+        return [m["type"] for m in out if m["type"] in ("part", "msg")], rx.asm.open
+    assert asyncio.run(run(lambda a, b: True, None)) == (["msg"], []), "a slot we sent in"
+    assert asyncio.run(run(None, np.zeros(6 * 12000, "<i2"))) == (["msg"], []), "a silent slot"

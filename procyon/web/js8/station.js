@@ -36,6 +36,14 @@ class ChatStation {
     this.onChange();
   }
 
+  // Rows still "arriving" with no new frame for maxMs: the rest was never
+  // heard (or listening restarted: new speed, band, reload). Returns how many.
+  dropStale(maxMs, now = Date.now()) {
+    let n = 0;
+    for (const [k, a] of this.arriving) if (now - a.t > maxMs) { this.arriving.delete(k); n++; }
+    return n;
+  }
+
   // t / old: a message heard earlier, replayed (e.g. after a page reload) -
   // shown at its own time, and no answer is suggested for it.
   hear(text, from, snr, freq, t, old) {

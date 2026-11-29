@@ -228,20 +228,25 @@ class Js8Rx:
         await asyncio.sleep(max(0, t1 + 0.1 - now))
         if SPEEDS[self.speed] != speed:
             return                       # speed changed during the slot
+        slot = int(t0 // per)
         if self.keyed and self.keyed(t0, t1):
-            return                       # we were sending: all we'd hear is our own signal (JS8Call skips it too)
+            # we were sending: all we'd hear is our own signal (JS8Call skips it too) -
+            # but half-heard messages still run out of time, or they'd stay "arriving"
+            return await self._emit(self.asm.expire(slot), t0)
         off = self.offset()
         audio = self.samples(t0 + off, t1 + off)
         if audio is None or not np.any(audio):
-            return
+            return await self._emit(self.asm.expire(slot), t0)
         found = await asyncio.to_thread(js8dec.decode, audio.astype(float), speed)
         if SPEEDS[self.speed] != speed:
             return                       # speed changed while decoding
-        slot = int(t0 // per)
         out = []
         for d in sorted(found, key=lambda d: d["freq"]):
             out += self.asm.add(d["freq"], d["frame"], d["flags"], d["snr"], slot)
         out += self.asm.expire(slot)
+        await self._emit(out, t0)
+
+    async def _emit(self, out, t0):
         for kind, m in out:
             msg = as_message(kind, m)
             msg["t"] = int(time.time() * 1000)

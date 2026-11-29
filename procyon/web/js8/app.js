@@ -709,6 +709,10 @@ function noteActive() {         // a click or key press here: you're at the stat
 }
 for (const ev of ['pointerdown', 'keydown', 'wheel']) addEventListener(ev, noteActive, { passive: true, capture: true });
 setInterval(renderAuto, 10000);
+// Procyon closes a message after 3 slots with no new frame; anything still
+// "arriving" after 5 slots never will be (speed or band change, restart).
+const STALE_SLOTS = 5;
+setInterval(() => { if (me && me.dropStale(STALE_SLOTS * link.frameSec * 1000)) render(); }, 2000);
 
 // ---------------------------------------------------------------- clock, cycle, waterfall
 $('wfStrip').addEventListener('click', e => {
