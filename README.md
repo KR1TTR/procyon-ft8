@@ -2,15 +2,16 @@
 
 <img src="procyon/web/icon.svg" alt="" width="96">
 
-**Version 1.0.3** · 28 November 2026
+**Version 1.1.0** · 29 November 2026
 Created by **Justin Stapleton, KR1TTR**, with **Claude Code** (Claude Opus 5.5).
 
-A simpler, friendlier FT8 station (FT4 too, as a beta), with a clean, modern
-interface. Since 0.9.69 Procyon decodes FT8 and FT4 with its own decoder, tpdec (on
+A simpler, friendlier FT8 station (FT4 too, and since 1.1 JS8 keyboard chat),
+with a clean, modern interface. Since 0.9.69 Procyon decodes FT8 and FT4 with its own decoder, tpdec (on
 recordings from busy bands it finds about 95-97% of what WSJT-X's `jt9` finds,
 plus a few hundred jt9 misses); WSJT-X's `jt9` can still be chosen in
 Settings → Advanced. Messages are encoded by Procyon itself, bit for bit the
-way WSJT-X does it.
+way WSJT-X does it. JS8 is Procyon's own too: a port of JS8Call's modem, so
+JS8Call doesn't need to be installed.
 
 ## Install
 
@@ -71,9 +72,11 @@ explains every part of the screen. In short:
    and enter the Hamlib model number (`rigctl -l` lists them), the serial port
    and the baud rate; Procyon starts `rigctld` for you. (Already running your
    own `rigctld`? Point Procyon at it in *Settings → Advanced*.)
-2. **Pick a band** from the frequency button in the header, and **FT8 or FT4**
-   with the switch beside it (FT4: 7.5-second cycles, for quicker QSOs and
-   contests; the band menu then offers the FT4 frequencies, e.g. 14.080).
+2. **Pick a band** from the frequency button in the header, and a **mode**
+   from the mode menu beside it (FT8 ▾): FT8, FT4 (7.5-second cycles, for
+   quicker QSOs and contests) or JS8 (keyboard chat, below). Each mode moves
+   the radio to its own usual frequency on that band (40 m: FT8 7.074, FT4
+   7.0475, JS8 7.078).
 3. **Answer someone:** click any row in *Band activity*. Rows calling CQ have a
    green bar, and messages to you are highlighted in amber and pinned to the top.
 4. **Or call CQ** with the *Call CQ* button. The first station to answer is
@@ -161,6 +164,20 @@ transmitting.
   Each QSO remembers where it has been uploaded (standard ADIF fields), so a
   failed upload just stays queued; QSOs the service already has count as done.
   The demo log is never uploaded.
+- **Find a clear spot:** the button on the *All messages* line moves your
+  transmit frequency to the nearest spot nobody has used for the last two
+  minutes (clear in both slots if possible, else in yours).
+- **JS8 keyboard chat:** pick *JS8* in the mode menu for a chat screen: a
+  waterfall with the JS8 band plan (heartbeats 500-1000 Hz, CQs and QSOs
+  1000-2500 Hz), the stations heard, a tab per conversation, and a typing box
+  that counts the frames your message will take. *Send* transmits through
+  the same radio path as FT8 (Halt or Esc stops it); *Heartbeat* sends a
+  heartbeat; *Log QSO* on a station's tab logs the contact; *Find a clear
+  spot* picks a quiet frequency. "SNR?" sent to you is answered by itself;
+  answering heard heartbeats is a switch in the waterfall's title (off every
+  time Procyon starts, and it pauses after 10 minutes without a click or key
+  press). Procyon never sends a heartbeat by itself. The user guide's *JS8
+  keyboard chat* section explains it all, with an example QSO.
 - **All messages:** expand to see or edit the six standard messages, or force a
   particular one to go next.
 - **Logbook:** standard ADIF (`~/.local/share/procyon/procyon_log.adi`), exported
@@ -241,6 +258,9 @@ Good to know:
 | FT8 tones and GFSK waveform (port of WSJT-X `gen_ft8wave`), message parsing | `procyon/ft8.py` |
 | FT4 encoder and waveform (ports of WSJT-X `genft4` / `gen_ft4wave`) | `procyon/ft4.py` |
 | QSO auto-sequencer | `procyon/qso.py` |
+| JS8: encoder, decoder, message frames (ports of JS8Call 2.2.0) | `procyon/js8/js8enc.py`, `js8dec.py`, `js8msg.py` |
+| JS8: listening, sending, automatic answers | `procyon/js8/rx.py`, `tx.py`, `auto.py` |
+| JS8 chat screen | `procyon/web/js8/` |
 | Country lookup (`cty.dat`), distance/bearing, ADIF log | `procyon/geo.py` |
 | rigctld client (frequency, PTT) | `procyon/rig.py` |
 | Simulated band for `--demo` | `procyon/demo.py` |
@@ -319,9 +339,57 @@ across automatically on first start.)
   running one.
 - **Detect my radio** can't tell Elecraft models apart (they all answer the
   same way); it asks which one you have.
-- **FT8 and FT4 only** for now; other modes are on the roadmap.
+- **JS8 is new** (1.1). It has been used on the air from Linux; Windows and
+  the Mac use the same sound and radio path as FT8, but haven't run JS8 yet -
+  please report anything odd.
+- **JS8 listens at one speed at a time**: the one you picked (Slow, Normal,
+  Fast or Turbo). JS8Call can hear all four at once.
+- **JS8 signal reports** are matched to the JS8Call program at Normal speed;
+  the other speeds have had little checking.
+- **Two JS8 stations within about 10 Hz** of each other can have their frames
+  joined into one message now and then (JS8Call does the same).
+- **JS8 extras not supported:** relays, the inbox (store and forward) and
+  APRS. Procyon answers only "SNR?" (and heartbeats, if you switch that on) by
+  itself; other questions (GRID?, INFO? ...) put the answer in the typing box
+  for you to send.
+- **FT8, FT4 and JS8** for now; other modes are on the roadmap.
 
 ## Changes
+
+1.1.0 (29 November 2026):
+
+- **JS8 keyboard chat.** A new mode in the mode menu: free-text QSOs with
+  JS8Call users, on its own chat screen inside Procyon. Procyon's own JS8
+  encoder and decoder (ported from JS8Call 2.2.0) - no other program needed.
+  - Listens at Slow, Normal, Fast or Turbo; signal reports on JS8Call's scale.
+  - *Send* transmits one frame per slot through Procyon's usual radio path
+    (PTT, Halt, Esc and quitting all stop it at once). Your own transmissions
+    aren't shown back as heard.
+  - The typing box shows exactly how many frames a message takes, and points
+    out words JS8 adds for you (your own call, "DE ...") so you can leave them
+    out.
+  - Waterfall 400-2800 Hz with the band plan marked: heartbeats 500-1000 Hz,
+    CQs, queries and QSOs 1000-2500 Hz. *Heartbeat* sends in the heartbeat
+    range; *Find a clear spot* picks a quiet frequency; your transmit
+    frequency is remembered.
+  - *Log QSO* on a station's tab logs the contact (call, grid, reports, name),
+    reading reports typed by hand too ("GOT YOU -09").
+  - Automatic answers: "SNR?" sent to you is answered by itself. Answering
+    heard heartbeats is a switch (off every time Procyon starts; pauses after
+    10 minutes without a click or key press; never during a QSO or at Turbo).
+    Procyon never sends a heartbeat by itself. Anything sent automatically is
+    marked *auto*.
+  - A JS8Call quirk is tidied up: a report like "SNR -60" that JS8Call sends
+    split in two ("-06 0") is shown as it was meant.
+  - Your name for JS8 goes in *Settings → Station*; the screen follows your
+    colour palette and waterfall colours. Right-click a call to look it up on QRZ.
+- **Mode menu** in place of the FT8/FT4 switch, and **each mode goes to its
+  own frequency** on the band, also from a hand-tuned spot.
+- **Find a clear spot for FT8 and FT4:** a button on the *All messages* line
+  moves your transmit frequency to the nearest quiet spot.
+- **Panels are slightly see-through** (15%), so the background texture shows
+  through.
+- Big CTY country data of 26 November 2026.
 
 1.0.3 (28 November 2026):
 
@@ -773,25 +841,20 @@ Done: on-air operation (first QSO 18 October 2026, KF8CTG), FT4, POTA
 activations, band clock sync, QRZ upload and import, PIN-protected remote
 access, packages for Linux (.deb, Arch, zip), Windows (setup and zip) and
 macOS, tested on Linux Mint, Manjaro, Windows and macOS. GPLv3 licence.
+1.0 (November 2026): the first stable release, source public on GitHub.
+1.1: JS8 keyboard chat with Procyon's own JS8 modem.
 
 Next:
-1. **1.0**: the first stable release, with the source code public on GitHub.
-2. **Arch Linux:** publish the package on the AUR.
+1. **Arch Linux:** publish the package on the AUR.
+2. **JS8:** listen at all four speeds at once, like JS8Call.
 3. **More modes, after tester feedback:**
    - **WSPR**: `wsprd` decodes; needs an encoder and its own beacon-style screen
      (2-minute cycles, WSPRnet reporting, band hopping).
-   - **A keyboard-mode screen** for free-text modes: received text scrolling
-     like a chat, a typing box, macros (call, name, 73), and a "heard" list.
-     Built once, it serves the modes below. The aim is to be the prettier,
-     easier, more fun alternative to programs like fldigi: a few modes done
-     really well, built into Procyon so nothing else needs installing.
-     (fldigi's remote control may help while developing the screen.)
-   - **JS8** (JS8Call), next after FT4: free-text QSOs built on FT8's signalling, with
-     heartbeats, store-and-forward and relays. Closest to what Procyon
-     already does; JS8Call is GPLv3 and maintained again (JS8Call-Improved,
-     2.5.x in 2026). JS8Call includes a decoder program, `js8`, that reads
-     .wav files much as `jt9` does, so Procyon may be able to use it for
-     receiving; it still needs its own JS8 encoder for transmitting.
+   - **The keyboard-mode screen** built for JS8 (chat-style text, a typing
+     box, a heard list) can serve other free-text modes too. The aim is to be
+     the prettier, easier, more fun alternative to programs like fldigi: a few
+     modes done really well, built into Procyon so nothing else needs
+     installing.
    - **FSQ**, later (Fast Simple QSO, ZL2AFP and ZL1BPU, 2015): a small but dedicated
      user base, and a good mode for curious users to discover. IFK+ with 33
      tones about 300 Hz wide, several speeds, and a directed protocol (calls
@@ -811,8 +874,8 @@ Next:
 4. **Stats page** (Andy's idea): QSOs by band and day, countries and grids
    worked, best DX, busiest hours, heard vs worked - all from your own log.
 5. **Product direction:** FT8 stays the front-facing product, with FT4 beside
-   it on the same screen. The other modes (JS8, FSQ, ...) live behind a
-   "More modes" entry for curious users to discover - findable, not secret.
+   it on the same screen. Other modes (JS8 since 1.1, more later) are in the
+   mode menu for curious users to discover.
    The name is simply **Procyon** (it was "Procyon FT8" until 0.9.24); a short
    descriptor after it may come back once the direction is clearer.
 6. Smaller ideas: custom frequencies and per-band memory in the band menu, dim
@@ -844,6 +907,9 @@ Procyon builds on:
   the FT8 and FT4 modes (its `jt9` decoder can be chosen in Settings). Procyon's message packing follows WSJT-X's
   77-bit message formats (`packjt77`) and its transmit waveform code is a
   port of WSJT-X's `gen_ft8wave`.
+- **JS8Call** by Jordan Sherer KN4CRD and contributors (GPLv3), building on
+  WSJT-X: the JS8 mode. Procyon's JS8 encoder, decoder and message format are
+  ports of JS8Call 2.2.0, and its band frequencies are JS8Call's.
 - **Hamlib** (https://hamlib.github.io), for radio control. The Windows
   build includes Hamlib's official 64-bit programs (`rigctld`, `rigctl`),
   unchanged, with their GPL/LGPL licence files in the `hamlib` folder; their

@@ -2,7 +2,7 @@
 Type=Application
 Name=Procyon
 GenericName=FT8 station (amateur radio)
-Comment=A friendly FT8 and FT4 station
+Comment=A friendly FT8, FT4 and JS8 station
 Exec=procyon
 Icon=procyon
 Terminal=false

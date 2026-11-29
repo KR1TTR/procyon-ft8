@@ -29,7 +29,7 @@ VIAddVersionKey "LegalCopyright" "GNU General Public License v3"
 !define MUI_UNICON "procyon.ico"
 !define MUI_ABORTWARNING
 
-!define MUI_WELCOMEPAGE_TEXT "This installs Procyon ${VERSION}, friendly FT8 and FT4 station software, for you on this computer (no administrator password needed).$\r$\n$\r$\nProcyon needs WSJT-X installed as well (wsjt.sourceforge.io) - it uses its decoder and encoder.$\r$\n$\r$\nIf Procyon is running, press its Quit button first. Your settings and logbook are kept."
+!define MUI_WELCOMEPAGE_TEXT "This installs Procyon ${VERSION}, friendly FT8, FT4 and JS8 station software, for you on this computer (no administrator password needed).$\r$\n$\r$\nProcyon has its own decoders and encoders, and radio control (Hamlib) is included - nothing else needs installing.$\r$\n$\r$\nIf Procyon is running, press its Quit button first. Your settings and logbook are kept."
 !insertmacro MUI_PAGE_WELCOME
 !insertmacro MUI_PAGE_LICENSE "${SRC}\LICENSE"
 !insertmacro MUI_PAGE_COMPONENTS
@@ -97,7 +97,7 @@ Section "Procyon" SecMain
   WriteUninstaller "$INSTDIR\Uninstall Procyon.exe"
 
   CreateShortCut "$SMPROGRAMS\Procyon.lnk" "$INSTDIR\python\pythonw.exe" "-m procyon" \
-      "$INSTDIR\procyon.ico" 0 SW_SHOWNORMAL "" "Procyon - FT8 and FT4 station software"
+      "$INSTDIR\procyon.ico" 0 SW_SHOWNORMAL "" "Procyon - FT8, FT4 and JS8 station software"
   CreateShortCut "$SMPROGRAMS\Procyon DEMO ONLY - no radio.lnk" "$INSTDIR\python\pythonw.exe" \
       "-m procyon --demo" "$INSTDIR\procyon.ico" 0 SW_SHOWNORMAL "" \
       "Procyon with a simulated band - no radio, nothing is transmitted"
@@ -118,7 +118,7 @@ SectionEnd
 Section "Desktop shortcut" SecDesktop
   SetOutPath "$INSTDIR"
   CreateShortCut "$DESKTOP\Procyon.lnk" "$INSTDIR\python\pythonw.exe" "-m procyon" \
-      "$INSTDIR\procyon.ico" 0 SW_SHOWNORMAL "" "Procyon - FT8 and FT4 station software"
+      "$INSTDIR\procyon.ico" 0 SW_SHOWNORMAL "" "Procyon - FT8, FT4 and JS8 station software"
 SectionEnd
 
 !insertmacro MUI_FUNCTION_DESCRIPTION_BEGIN

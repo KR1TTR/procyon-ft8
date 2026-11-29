@@ -64,8 +64,8 @@ Depends: python3 (>= 3.10), python3-numpy, python3-aiohttp, pulseaudio-utils
 Recommends: libhamlib-utils
 Suggests: wsjtx
 Maintainer: $MAINTAINER
-Description: friendly FT8 and FT4 station software
- Procyon is FT8/FT4 station software with its own decoder and encoder
+Description: friendly FT8, FT4 and JS8 station software
+ Procyon is FT8/FT4/JS8 station software with its own decoder and encoder
  and a clean, modern web interface: waterfall, band activity with filters, automatic QSO
  sequencing, logbook, radio control through Hamlib, GridTracker support,
  and PIN-protected use from a tablet on your home network.
