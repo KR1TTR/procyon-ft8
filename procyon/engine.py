@@ -32,6 +32,8 @@ from .udp import WsjtxUdp
 from .js8.rx import JS8_DIALS, SPEEDS as JS8_SPEEDS, Js8Rx
 from .js8 import tx as js8tx
 from .js8.auto import AutoReply as Js8Auto, IDLE_SEC as JS8_IDLE_SEC
+from .fsq.rx import FsqRx
+from .fsq import bands as fsq_bands
 from .rig import Rig
 
 log = logging.getLogger("procyon")
@@ -69,11 +71,13 @@ DEFAULTS = {
     # POTA activation (QSO panel → POTA): parks, where from, when
     "pota_active": False, "pota_parks": [], "pota_grid": "", "pota_state": "",
     "pota_start": "", "pota_end": "",
+    # FSQ (listen only): receive frequency, set on the FSQ screen
+    "fsq_freq": 1500, "fsq_squelch": None,
 }
 SECRETS = ("remote_pin_hash", "qrz_key")   # never sent to the browser
 LOCAL_ONLY = ("remote_", "qrz_key", "lotw_")  # only the computer running Procyon changes these
 POTA_KEYS = ("pota_active", "pota_parks", "pota_grid", "pota_state", "pota_start", "pota_end")
-OWN_COMMANDS = ("pota_", "mode")   # changed by their own commands, not the Settings form
+OWN_COMMANDS = ("pota_", "mode", "fsq_")   # changed by their own commands, not the Settings form
 
 # Band clock check: each decode's DT says how early/late that station arrived
 # by our clock. One station's clock may be off, but the median over many is a
@@ -196,6 +200,10 @@ class Engine:
         self.js8auto = Js8Auto()
         self.js8_freq = 1500              # the chat screen's TX mark (Hz): where SNR? answers go
         self._js8_auto_n = 0
+        # FSQ (ProcyonEX, listen only): an FsqRx while FSQ is picked, else None.
+        # Like JS8 it pauses FT8/FT4 decoding and blocks transmitting. Only one
+        # of JS8 and FSQ runs at a time.
+        self.fsq = None
 
     # ------------------------------------------------------------ plumbing
 
@@ -313,6 +321,7 @@ class Engine:
             "newer": self.newer if self.s["update_check"] else None,
             "clock": self._clock_status(),
             "js8": self.js8 is not None,
+            "fsq": self.fsq is not None,
             "cty": {"version": self.cty.version, "found": bool(self.cty.path),
                     "source": self._cty_source(), "updating": self.cty_updating},
         }
@@ -531,16 +540,16 @@ class Engine:
             p = int(now // m.PERIOD)
             pos = now - p * m.PERIOD
             try:
-                if self.js8 is not None:
-                    self.last_decoded = p   # FT8/FT4 decoding pauses while JS8 listens
-                    if self.qso.tx_enabled:   # JS8 is listen only: nothing may transmit
+                if self.js8 is not None or self.fsq is not None:
+                    self.last_decoded = p   # FT8/FT4 decoding pauses while JS8 or FSQ listens
+                    if self.qso.tx_enabled:   # FT8/FT4 can't transmit meanwhile
                         self.qso.tx_enabled = False
                 elif pos >= m.DECODE_AT and self.last_decoded < p and self.t0 is not None:
                     self.last_decoded = p
                     if p not in self.tx_periods:
                         asyncio.create_task(self._decode(p))
                 q = self.qso
-                if (q.tx_enabled and self.js8 is None and p % 2 == q.parity and p not in self.tx_periods
+                if (q.tx_enabled and self.js8 is None and self.fsq is None and p % 2 == q.parity and p not in self.tx_periods
                         and self.tx_task is None and self.tune_task is None):
                     if self.decoding and pos < 1.0:
                         continue  # let the previous period's decode finish first
@@ -1291,6 +1300,8 @@ class Engine:
         await self.halt()
         if self.js8 is not None:
             await self.js8.stop()
+        if self.fsq is not None:
+            await self.fsq.stop()
         busy = [t for t in (self.tune_task, self.tx_task) if t]
         if busy:
             await asyncio.wait(busy, timeout=3)   # their own cleanup unkeys the radio
@@ -1309,11 +1320,11 @@ class Engine:
             if self.tune_task:
                 self.tune_task.cancel()
             return
-        if self.tune_task or self.tx_task or self.s["demo"] or self.js8 is not None:
+        if self.tune_task or self.tx_task or self.s["demo"] or self.js8 is not None or self.fsq is not None:
             if self.s["demo"]:
                 self.toast("Tune is not available in demo mode", "warn")
-            elif self.js8 is not None:
-                self.toast("Tune is off while JS8 is picked - pick FT8 or FT4 to tune", "warn")
+            elif self.js8 is not None or self.fsq is not None:
+                self.toast(f"Tune is off while {'JS8' if self.js8 is not None else 'FSQ'} is picked - pick FT8 or FT4 to tune", "warn")
             return
 
         async def run():
@@ -1462,6 +1473,10 @@ class Engine:
         """The band's usual dial frequency for the mode in use."""
         if self.js8 is not None and band[0] in JS8_DIALS:
             return JS8_DIALS[band[0]]
+        if self.fsq is not None:
+            fsq = self._fsq_dials()
+            if band[0] in fsq:
+                return fsq[band[0]]
         return band[4] if self.m is ft4 and band[4] else band[3]
 
     async def _new_band(self, band: str):
@@ -1483,6 +1498,8 @@ class Engine:
         self.known.clear()   # those stations were on the old band
         if self.js8 is not None:
             self.js8.new_band()
+        if self.fsq is not None:
+            await self.fsq.new_band()
         log.info("band changed %s -> %s: transmit off, QSO cleared", old or "?", band or "?")
         if busy:
             self.toast(f"Band changed to {band or 'outside the ham bands'}: transmit off, QSO cleared", "warn")
@@ -1551,6 +1568,7 @@ class Engine:
         band nothing changes - the chat screen keeps its own pretend band."""
         if self.js8 is not None or self.s["demo"]:
             return
+        await self._fsq_off()            # one of JS8 and FSQ at a time
         await self.halt()
         busy = [t for t in (self.tx_task, self.tune_task) if t]
         if busy:
@@ -1584,6 +1602,59 @@ class Engine:
         self._to_mode_dial()
         self.save()
         log.info("JS8 off, back to %s", self.m.NAME)
+
+    def _audio_since(self, i):
+        """Radio audio from sample number i (counted since audio started) up to
+        now, and the next sample number. What has already left the ring is skipped."""
+        total = self.total
+        i = max(int(i), total - len(self.ring))
+        if i >= total:
+            return np.zeros(0, np.int16), total
+        return self.ring[np.arange(i, total) % len(self.ring)], total
+
+    def _fsq_dials(self):
+        """band -> FSQ dial frequency for your IARU region (from your callsign;
+        none when cty.dat doesn't know it)."""
+        reg = fsq_bands.region(self.cty.lookup(self.s["mycall"]) if self.s["mycall"] else None)
+        return fsq_bands.dials(reg)
+
+    async def _fsq_on(self):
+        """FSQ picked (listen only): FT8/FT4 transmitting stops and decoding
+        pauses, and the radio moves to the band's FSQ calling frequency for
+        your region (80, 40 and 30 m; on other bands it stays put). Not on
+        the demo band."""
+        if self.fsq is not None:
+            return
+        if self.s["demo"]:
+            await self.broadcast({"type": "fsq", "m": {"type": "hello", "demo": True}})
+            return
+        await self._js8_off()            # one of JS8 and FSQ at a time
+        await self.halt()
+        busy = [t for t in (self.tx_task, self.tune_task) if t]
+        if busy:
+            await asyncio.wait(busy, timeout=3)
+        self.fsq = FsqRx(self._audio_since, lambda: self.total,
+                         lambda: (self.s["audio_in"], self.audio_error), self.broadcast,
+                         center=self.s["fsq_freq"], squelch=self.s["fsq_squelch"])
+        self.fsq.me = self._js8_me()
+        self.fsq.dial = lambda: self.s["dial_hz"]
+        if os.environ.get("PROCYON_FSQ_RECORD"):     # recordings for tuning the receiver
+            self.fsq.record_dir = os.path.join(self.data_dir, "fsq-recordings")
+        self._to_mode_dial()
+        self.fsq.start()
+        log.info("FSQ on, dial %d", self.s["dial_hz"])
+        await self.broadcast(self.fsq.welcome())
+
+    async def _fsq_off(self):
+        """Back to FT8/FT4 (or over to JS8)."""
+        if self.fsq is None:
+            return
+        rx, self.fsq = self.fsq, None
+        await rx.stop()
+        self.last_decoded = int(self.band_time() // self.m.PERIOD)   # don't decode a half-FSQ cycle
+        self._to_mode_dial()
+        self.save()
+        log.info("FSQ off")
 
     def _js8_me(self):
         """For the chat screen: your call, grid and name (Settings → Station)."""
@@ -2157,6 +2228,8 @@ class Engine:
                 self._swap_pota()   # the demo band has its own (practice) activation
                 if self.s["demo"] and self.js8 is not None:
                     await self._js8_off()   # the chat screen goes back to its pretend band
+                if self.s["demo"] and self.fsq is not None:
+                    await self._fsq_off()   # FSQ listens to the radio only
             if local:   # only the computer running Procyon may change remote access and logbook keys
                 self._remote_settings(m["settings"])
                 self._logbook_settings(m["settings"])
@@ -2208,8 +2281,13 @@ class Engine:
                 self.js8.tx = self._js8_tx_note()
                 self.js8.me = self._js8_me()
                 await self._js8_report(self.js8.hello())
+            if self.fsq is not None:
+                self.fsq.me = self._js8_me()
+                await self.broadcast({"type": "fsq", "m": self.fsq.hello()})
         elif t in ("cq", "reply", "tx_enable") and self.js8 is not None and (t != "tx_enable" or m.get("on")):
             self.toast("JS8 is picked - send from the JS8 chat screen, or pick FT8 or FT4", "warn")
+        elif t in ("cq", "reply", "tx_enable") and self.fsq is not None and (t != "tx_enable" or m.get("on")):
+            self.toast("FSQ is picked (listen only) - pick FT8 or FT4 to transmit", "warn")
         elif t == "reply":
             d = m["decode"]
             d["p"] = ft8.parse(d["msg"], self.s["mycall"])
@@ -2303,6 +2381,36 @@ class Engine:
         elif t == "js8_speed":
             if self.js8 is not None:
                 await self.js8.set_speed(str(m.get("speed", "")))
+            return None
+        elif t == "fsq":
+            if m.get("on"):
+                if self.fsq is not None:
+                    return self.fsq.welcome()   # an FSQ screen (re)opened: catch it up
+                await self._fsq_on()
+            else:
+                await self._fsq_off()
+        elif t == "fsq_squelch":
+            v = m.get("db")
+            try:
+                v = None if v is None else float(v)
+            except (TypeError, ValueError):
+                return None
+            if self.fsq is not None:
+                await self.fsq.set_squelch(v)
+                self.s["fsq_squelch"] = self.fsq.squelch
+            else:
+                self.s["fsq_squelch"] = v
+            self.save()
+            return None
+        elif t == "fsq_freq":
+            try:
+                hz = float(m.get("hz", 1500))
+            except (TypeError, ValueError):
+                return None
+            if self.fsq is not None:
+                await self.fsq.set_center(hz)
+                self.s["fsq_freq"] = self.fsq.center
+                self.save()
             return None
         elif t == "band":
             await self._new_band(band_of(int(m["hz"])))   # before retuning: never mid-transmission

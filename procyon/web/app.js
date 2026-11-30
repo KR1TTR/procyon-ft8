@@ -75,6 +75,7 @@ function connect() {
     else if (m.type === "level") onLevel(m.db);
     else if (m.type === "toast") toast(m.text, m.kind);
     else if (m.type === "js8") toJs8Frame(m);
+    else if (m.type === "fsq") toFsqFrame(m);
     else if (m.type === "devices") { fillDevices(m); fillRadioLists(m); }
     else if (m.type === "wsjtx_import") applyImport(m);
     else if (m.type === "detect_radio") onDetected(m);
@@ -511,18 +512,27 @@ function onState(m) {
       const f = $("#js8Frame"); f.src = f.src;
       if (!st.demo) askJs8(true);
     } else if (!st.demo && js8Asked === null && !!m.js8 !== js8On) showJs8(!!m.js8, false);   // changed elsewhere
+    if (fsqAsked !== null && fsqAsked === !!m.fsq) fsqAsked = null;
+    if (fsqDemo !== null && fsqDemo !== !!st.demo && fsqOn) {
+      const f = $("#fsqFrame"); f.src = f.src;      // demo band on/off: the FSQ screen starts over
+      if (!st.demo) askFsq(true);
+    } else if (!st.demo && fsqAsked === null && !!m.fsq !== fsqOn) showFsq(!!m.fsq, false);
   }
+  fsqDemo = !!st.demo;
   js8Demo = !!st.demo;
   if (first) {                   // JS8 screen open last time on this device?
     let on = false;
     try { on = localStorage.getItem("procyon.js8View") === "1"; } catch { /* not stored */ }
     if (on) showJs8(true);
+    try { on = localStorage.getItem("procyon.fsqView") === "1"; } catch { /* not stored */ }
+    if (on && !js8On) showFsq(true);
   }
   applySpelling(m.home.us_spelling);
   if (first || st.team_badges !== shownBadges || useMiles() !== shownMiles) renderDecodes();
   shownBadges = st.team_badges;
   shownMiles = useMiles();
   toJs8Page();
+  toFsqPage();
 }
 
 function renderBandMenu() {
@@ -589,6 +599,7 @@ function askJs8(on) {
   send({ type: "js8", on });
 }
 function showJs8(on, tell = true) {
+  if (on && fsqOn) showFsq(false, tell);   // one of JS8 and FSQ at a time
   js8On = on;
   if (tell && S && !S.settings.demo) askJs8(on);
   document.body.classList.toggle("js8", on);
@@ -603,8 +614,51 @@ function showJs8(on, tell = true) {
   try { localStorage.setItem("procyon.js8View", on ? "1" : ""); } catch { /* not stored */ }
   showModeButtons(on ? "JS8" : T().mode);
 }
+// FSQ (listen only, ProcyonEX): like JS8, its own screen in a frame in place of
+// the FT8/FT4 screen. The engine pauses FT8/FT4, blocks transmitting and moves
+// the radio to the band's FSQ frequency. Not on the demo band (the screen says so).
+let fsqOn = false, fsqAsked = null, fsqDemo = null, fsqPageSent = "";
+function toFsqFrame(m) {
+  const w = $("#fsqFrame").contentWindow;
+  if (w && fsqOn) w.postMessage({ procyonFsq: m.m, history: m.history }, location.origin);
+}
+window.addEventListener("message", (e) => {    // the FSQ screen -> the engine
+  if (e.origin !== location.origin || e.source !== $("#fsqFrame").contentWindow) return;
+  const c = (e.data || {}).procyonFsqCmd;
+  if (!c || !S) return;
+  if (c.type === "ready") {
+    fsqPageSent = ""; toFsqPage();
+    if (fsqOn) send({ type: "fsq", on: true });   // catch it up (or hear "demo band")
+  } else if (c.type === "freq") send({ type: "fsq_freq", hz: c.hz });
+  else if (c.type === "squelch") send({ type: "fsq_squelch", db: c.db });
+});
+function toFsqPage() {          // what the FSQ screen shows from this page: dial, km or miles, demo band
+  const w = $("#fsqFrame").contentWindow;
+  if (!w || !fsqOn || !S) return;
+  const info = { dial: S.settings.dial_hz, band: S.band, miles: useMiles(), demo: !!S.settings.demo }, k = JSON.stringify(info);
+  if (k === fsqPageSent) return;
+  fsqPageSent = k;
+  w.postMessage({ procyonFsqPage: info }, location.origin);
+}
+function askFsq(on) {
+  if (!S || fsqAsked === on) return;
+  fsqAsked = on;
+  send({ type: "fsq", on });
+}
+function showFsq(on, tell = true) {
+  if (on && js8On) showJs8(false, tell);
+  fsqOn = on;
+  if (tell && S && !S.settings.demo) askFsq(on);
+  document.body.classList.toggle("fsq", on);
+  $("#fsqView").hidden = !on;
+  const f = $("#fsqFrame");
+  if (on && !f.src) f.src = `/static/fsq/index.html?embed=1`;
+  try { localStorage.setItem("procyon.fsqView", on ? "1" : ""); } catch { /* not stored */ }
+  showModeButtons(on ? "FSQ" : js8On ? "JS8" : T().mode);
+}
 function showModeButtons(mode) {
   if (js8On && !modePending) mode = "JS8";
+  if (fsqOn && !modePending) mode = "FSQ";
   $("#modeName").textContent = mode;
   [...$("#modeMenu").children].forEach((b) => b.classList.toggle("on", b.dataset.mode === mode));
 }
@@ -620,15 +674,17 @@ $("#modeMenu").addEventListener("click", (e) => {
   $("#modeMenu").hidden = true;
   if (!b || !S || modePending) return;   // one switch at a time
   const want = b.dataset.mode;
-  if (want === "JS8" ? js8On : (!js8On && want === T().mode)) return;
+  if (want === "JS8" ? js8On : want === "FSQ" ? fsqOn : (!js8On && !fsqOn && want === T().mode)) return;
   const q = S.qso, busy = q.tx_enabled || S.tx || (q.dxcall && !q.logged);
   if (want !== "JS8" && js8On && want === T().mode && !S.tx) return showJs8(false);   // back to the FT8/FT4 screen
+  if (want === "FSQ" && js8On && !S.tx) return showFsq(true);                         // JS8 -> FSQ, nothing being sent
+  if (want !== "FSQ" && fsqOn && !S.tx) return want === "JS8" ? pickMode("JS8") : (showFsq(false), want !== T().mode && switchMode(want));
   if (!busy) return pickMode(want);
   // Our own dialog, not window.confirm: the browser's pop-up can open behind a
   // full-screen page, which then looks frozen.
   $("#modeTitle").textContent = `Switch to ${want}?`;
   $("#modeText").textContent = js8On && S.tx ? "The JS8 message being sent stops."
-    : want === "JS8" ? "FT8/FT4 transmitting stops."
+    : want === "JS8" || want === "FSQ" ? "FT8/FT4 transmitting stops."
     : "Transmitting stops" + (q.dxcall && !q.logged ? ` and the QSO with ${q.dxcall} ends (not logged).` : ".");
   $("#modeConfirm").textContent = `Switch to ${want}`;
   $("#modeDlg").returnValue = "";   // Esc must never count as "Switch"
@@ -639,11 +695,12 @@ $("#modeDlg").addEventListener("close", () => {
   if ($("#modeDlg").returnValue === "switch" && !modePending) pickMode($("#modeDlg").dataset.mode);
 });
 function pickMode(mode) {
-  if (mode === "JS8") {           // stop FT8/FT4 transmitting, then show the chat screen
+  if (mode === "JS8" || mode === "FSQ") {   // stop FT8/FT4 transmitting, then show that screen
     if (S.qso.tx_enabled || S.tx) send({ type: "halt" });
-    return showJs8(true);
+    return mode === "JS8" ? showJs8(true) : showFsq(true);
   }
   if (js8On) showJs8(false);
+  if (fsqOn) showFsq(false);
   if (mode !== T().mode) switchMode(mode);
 }
 function switchMode(mode) {

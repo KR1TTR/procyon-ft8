@@ -34,6 +34,7 @@
       <button type="button" data-mode="FT8" title="FT8: 15-second cycles, the most popular mode">FT8</button>
       <button type="button" data-mode="FT4" title="FT4: faster 7.5-second cycles, about 3 dB less sensitive - popular in contests">FT4</button>
       <button type="button" data-mode="JS8" title="JS8: keyboard chat - EXPERIMENTAL (the demo band keeps a pretend band)">JS8</button>
+      <button type="button" data-mode="FSQ" title="FSQ: keyboard chat on a fixed calling frequency - EXPERIMENTAL, listen only (not on the demo band)">FSQ</button>
     </div>
   </div>
 
@@ -247,6 +248,10 @@
      FT8/FT4 waterfall and panels (a pretend band on the demo band). -->
 <section class="js8-view" id="js8View" hidden>
   <iframe id="js8Frame" title="JS8 chat"></iframe>
+</section>
+<!-- FSQ (experimental, ProcyonEX, listen only): its own screen, the same way -->
+<section class="js8-view" id="fsqView" hidden>
+  <iframe id="fsqFrame" title="FSQ"></iframe>
 </section>
 
 <div class="toasts" id="toasts"></div>

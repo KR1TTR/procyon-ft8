@@ -1,0 +1,67 @@
+/* Procyon FSQ screen. Builds on the JS8 chat screen's styles (js8/chat.css):
+   panels, lists, rows and buttons look the same. Colours only through
+   palettes.css variables. */
+
+.fsq-note { margin: 12px 20px 0; padding: 8px 12px; border-radius: 10px; font-size: 13px;
+  border: 1px dashed color-mix(in srgb, var(--me) 50%, transparent); color: var(--me);
+  background: color-mix(in srgb, var(--me) 8%, transparent); }
+.fsq-note.bad { color: var(--tx); border-color: color-mix(in srgb, var(--tx) 50%, transparent);
+  background: color-mix(in srgb, var(--tx) 8%, transparent); }
+
+/* the short waterfall: FSQ sits on one frequency, so a strip is enough */
+.fsq-wf { margin: 12px 20px 0; }
+.fsq-wf .card-head { flex-wrap: wrap; padding: 10px 14px 8px; }
+.fsq-wf .card-head > :last-child:not(h2) { margin-left: 0; }
+.fsq-wf .chip { margin-left: auto !important; }
+.tag { font: 600 10.5px var(--sans); letter-spacing: .04em; color: var(--me); border: 1px solid color-mix(in srgb, var(--me) 45%, transparent);
+  border-radius: 99px; padding: 1px 8px; }
+.tag.speeds { color: var(--muted); border-color: var(--border2); }
+.brow .bd { font: 10.5px var(--mono); color: var(--faint); margin-left: 6px; white-space: nowrap; }
+.sql { display: inline-flex; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); }
+.sql-meter { position: relative; width: 120px; height: 8px; border-radius: 99px; background: var(--surface2); overflow: hidden; }
+.sql-bar { position: absolute; left: 0; top: 0; bottom: 0; width: 0; background: var(--cq); transition: width .2s linear; }
+.sql-bar.shut { background: var(--faint); }
+.sql-mark { position: absolute; top: -2px; bottom: -2px; width: 2px; background: var(--me); left: 0; }
+.sql-mark[hidden] { display: none; }
+.sql input { width: 110px; accent-color: var(--me); }
+.sql b { font: 600 11.5px var(--mono); color: var(--text); min-width: 46px; }
+.rx-label { font: 600 12px var(--mono); color: var(--rx); }
+.fsq-strip { margin: 0 14px 12px; cursor: crosshair; }
+.fsq-strip canvas { height: 84px; }
+.rx-band { position: absolute; top: 0; bottom: 16px; pointer-events: none;
+  border-left: 1px dashed color-mix(in srgb, var(--rx) 70%, transparent); border-right: 1px dashed color-mix(in srgb, var(--rx) 70%, transparent);
+  background: color-mix(in srgb, var(--rx) 7%, transparent); }
+.rx-band span { position: absolute; left: 50%; top: 0; bottom: 0; border-left: 2px solid var(--rx); opacity: .8; }
+.wf-scale { position: relative; height: 16px; background: var(--bg2); border-top: 1px solid var(--border); }
+.wf-scale span { position: absolute; top: 1px; transform: translateX(-50%); font: 10.5px var(--mono); color: var(--faint); }
+
+/* heard list + messages */
+.fsq-main { flex: 1; display: grid; grid-template-columns: minmax(210px, 290px) minmax(0, 1fr); gap: 14px;
+  padding: 14px 20px 20px; min-height: 420px; height: auto; }
+.fsq-main .card { min-height: 0; max-height: calc(100vh - 230px); }
+.empty { padding: 16px; color: var(--faint); font-size: 13px; }
+.hrow.open { border-color: color-mix(in srgb, var(--rx) 33%, transparent); }
+.brow { grid-template-columns: 62px 34px minmax(0, 1fr); }
+.brow .text { text-transform: none; }
+.brow.arriving .text { color: var(--text2); }
+.brow.old { opacity: .6; }
+.brow.unclear .text { color: var(--faint); }
+.brow .sounding { color: var(--faint); font-style: italic; font-family: var(--sans); font-size: 12px; }
+.brow .repaired { color: var(--me); font-weight: 700; cursor: help; margin-left: 1px; }
+.unclear { margin-left: auto; cursor: pointer; }
+.msgs .card-head > .unclear ~ :last-child { margin-left: 0; }
+.brow .nl { color: var(--faint); }
+.brow[data-call] { cursor: pointer; }
+.c-from { cursor: pointer; }
+.more { display: inline-flex; gap: 3px; margin-left: 6px; vertical-align: middle; }
+.more i { width: 5px; height: 5px; border-radius: 50%; background: var(--rx); animation: blink 1.2s infinite; }
+.more i:nth-child(2) { animation-delay: .2s; } .more i:nth-child(3) { animation-delay: .4s; }
+.compose textarea { text-transform: none; min-height: 44px; opacity: .7; cursor: not-allowed; }
+
+@media (max-width: 700px) {
+  .fsq-note, .fsq-wf { margin-left: 16px; margin-right: 16px; }
+  .fsq-main { display: flex; flex-direction: column; padding: 12px 16px 16px; }
+  .fsq-main .card { max-height: none; }
+  .heard .list { max-height: 220px; }
+  .msgs .list { max-height: 420px; }
+}

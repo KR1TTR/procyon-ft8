@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Procyon FSQ</title>
+<link rel="icon" href="/static/js8/icon.svg">
+<link rel="stylesheet" href="/static/palettes.css?v=2">
+<link rel="stylesheet" href="/static/js8/chat.css?v=24">
+<link rel="stylesheet" href="fsq.css?v=5">
+</head>
+<body>
+
+<!-- FSQ screen (ProcyonEX, listen only). It sits in a frame in Procyon's page,
+     under Procyon's own header (band, mode). FSQ stations stay on one audio
+     frequency, so the waterfall is a short strip around it. -->
+<div class="fsq-note" id="note" hidden></div>
+
+<section class="card fsq-wf">
+  <div class="card-head slim">
+    <h2>FSQ <span class="tag" title="Procyon only receives FSQ for now">listen only</span></h2>
+    <span class="tag speeds" title="Procyon reads every FSQ speed at once (1.5 to 6 baud), like fldigi. Each message shows the speed it came at.">all speeds</span>
+    <span class="rx-label" id="rxLabel" title="Where Procyon listens. Click the waterfall to move it."></span>
+    <button class="btn ghost small" id="rxReset" title="Back to FSQ's usual 1500 Hz">1500 Hz</button>
+    <span class="sql" title="Squelch, like FSQCall's: text heard while the signal level (the bar) is under the mark isn't shown. Set the mark a little above where the bar rests between signals. All the way left = off.">
+      <span class="sql-label">Squelch</span>
+      <span class="sql-meter" id="sqlMeter"><span class="sql-bar" id="sqlBar"></span><span class="sql-mark" id="sqlMark"></span></span>
+      <input type="range" id="sqlIn" min="-21" max="10" step="1" value="-21" aria-label="Squelch level">
+      <b id="sqlOut">off</b>
+    </span>
+    <span class="chip" id="statusChip"><span class="led"></span><span id="statusText">Starting…</span></span>
+  </div>
+  <div class="wf-strip fsq-strip" id="wfStrip" title="Click to listen at another audio frequency">
+    <canvas id="wf"></canvas>
+    <div class="rx-band" id="rxBand"><span></span></div>
+    <div class="wf-scale" id="wfScale"></div>
+  </div>
+</section>
+
+<main class="fsq-main">
+  <section class="card heard">
+    <div class="card-head"><h2>Heard <span class="count" id="heardCount">0</span></h2>
+      <span class="seg small" id="sortSeg"><button class="on" data-sort="last">Last heard</button><button data-sort="snr">SNR</button></span></div>
+    <div class="list" id="heardList"></div>
+  </section>
+
+  <section class="card msgs">
+    <div class="card-head"><h2 id="msgsTitle">Messages</h2>
+      <button class="btn ghost small" id="showAll" hidden>Show everyone</button>
+      <label class="tiny unclear" title="Text without a sender's call: a message whose start was missed, or noise and other signals that looked like FSQ (fldigi and FSQCall show these only in their Monitor window)"><input type="checkbox" id="unclearBox"> Show unclear text</label>
+      <button class="btn ghost small" id="clearBtn" title="Empty the message list. The Heard list stays.">Clear</button></div>
+    <div class="list band-list" id="msgList"></div>
+    <div class="compose">
+      <textarea id="txt" rows="2" disabled placeholder="Procyon only listens on FSQ for now. Sending comes in a later version."></textarea>
+    </div>
+  </section>
+</main>
+
+<script src="/static/wfschemes.js?v=1"></script>
+<script src="app.js?v=5"></script>
+</body>
+</html>
