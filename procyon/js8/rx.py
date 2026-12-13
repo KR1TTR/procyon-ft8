@@ -33,6 +33,7 @@ WF_ROW_SEC = 0.125                       # 8 waterfall rows a second, like FT8's
 QUIET_DB = -65                           # audio below this (dB of full scale) = nothing coming in
 QUIET_SEC = 5                            # ... for this long before the screen says so
 TX_QUIET_GRACE = 2.0                     # silence this soon after our own transmission doesn't count
+SPEED_MEMORY_SEC = 1800                  # answer a station at the speed it used in the last 30 minutes
 HISTORY = 300                            # messages kept for a page that opens (or reloads) later
 
 # JS8Call's usual dial frequencies (its FrequencyList.cpp); none on 60 m.
@@ -41,6 +42,12 @@ JS8_DIALS = {"160m": 1_842_000, "80m": 3_578_000, "40m": 7_078_000, "30m": 10_13
              "10m": 28_078_000, "6m": 50_318_000, "2m": 144_178_000}
 
 log = logging.getLogger("procyon.js8")
+
+
+def _base(call):
+    """K1ABC/P -> K1ABC, VE3/K1ABC -> K1ABC."""
+    parts = [p for p in str(call).upper().split("/") if p]
+    return max(parts, key=len) if parts else ""
 
 
 class Assembler:
@@ -144,8 +151,9 @@ class Js8Rx:
     def __init__(self, samples, latest, band_time, offset, status, send):
         self.samples, self.latest, self.band_time, self.offset = samples, latest, band_time, offset
         self.status, self.send = status, send
-        self.speed = "Normal"
-        self.asm = Assembler()
+        self.speed = "Normal"            # the speed buttons: what CQs, heartbeats and new calls go out at
+        self.asm = {k: Assembler() for k in SPEEDS}   # every speed is decoded, each joins its own frames
+        self.heard_speed = {}            # base call -> (speed, time) a station last sent at: answers go at that speed
         self.history = collections.deque(maxlen=HISTORY)
         self.since = int(time.time() * 1000)   # when listening started (ms)
         self.quiet = False
@@ -159,8 +167,8 @@ class Js8Rx:
 
     # ---------------------------------------------------------------- plumbing
     def start(self):
-        self.tasks = [asyncio.create_task(self._decode_loop()), asyncio.create_task(self._wf_loop())]
-        log.info("JS8 listening started (%s)", self.speed)
+        self.tasks = [asyncio.create_task(self._decode_loop(k)) for k in SPEEDS] + [asyncio.create_task(self._wf_loop())]
+        log.info("JS8 listening started (all speeds; sending at %s)", self.speed)
 
     async def stop(self):
         for t in self.tasks:
@@ -186,19 +194,28 @@ class Js8Rx:
     async def set_speed(self, speed):
         if speed in SPEEDS and speed != self.speed:
             self.speed = speed
-            self.asm = Assembler()
             log.info("JS8 speed %s", speed)
             await self._out(self.hello())
 
     def new_band(self):
         """Half-heard messages from the old band will never finish."""
-        self.asm = Assembler()
+        self.asm = {k: Assembler() for k in SPEEDS}
+        self.heard_speed = {}
+
+    def speed_for(self, call, now=None):
+        """The speed to answer `call` at: the one they last sent at (heard in
+        the last SPEED_MEMORY_SEC), else the speed buttons' choice."""
+        hit = self.heard_speed.get(_base(call))
+        now = time.time() if now is None else now
+        if hit and now - hit[1] < SPEED_MEMORY_SEC:
+            return hit[0]
+        return self.speed
 
     # ---------------------------------------------------------------- decoding
-    async def _decode_loop(self):
+    async def _decode_loop(self, name):
         while True:
             try:
-                await self._one_slot()
+                await self._one_slot(name)
             except asyncio.CancelledError:
                 raise
             except Exception:  # noqa: BLE001 - keep listening whatever one slot does
@@ -213,8 +230,9 @@ class Js8Rx:
             return False
         return lvl < (QUIET_DB + (5 if self.quiet else 0))      # a little hysteresis
 
-    async def _one_slot(self):
-        speed = SPEEDS[self.speed]
+    async def _one_slot(self, name):
+        speed = SPEEDS[name]
+        asm = self.asm[name]
         sp = js8enc.SPEEDS[speed]
         per = sp["period"]
         now = self.band_time()
@@ -226,37 +244,38 @@ class Js8Rx:
             await asyncio.sleep(t0 + per - now)
             return                       # started too late for this slot: wait for the next one
         await asyncio.sleep(max(0, t1 + 0.1 - now))
-        if SPEEDS[self.speed] != speed:
-            return                       # speed changed during the slot
         slot = int(t0 // per)
         if self.keyed and self.keyed(t0, t1):
             # we were sending: all we'd hear is our own signal (JS8Call skips it too) -
             # but half-heard messages still run out of time, or they'd stay "arriving"
-            return await self._emit(self.asm.expire(slot), t0)
+            return await self._emit(asm.expire(slot), t0, name)
         off = self.offset()
         audio = self.samples(t0 + off, t1 + off)
         if audio is None or not np.any(audio):
-            return await self._emit(self.asm.expire(slot), t0)
+            return await self._emit(asm.expire(slot), t0, name)
         found = await asyncio.to_thread(js8dec.decode, audio.astype(float), speed)
-        if SPEEDS[self.speed] != speed:
-            return                       # speed changed while decoding
+        if asm is not self.asm[name]:
+            return                       # the band changed while decoding
         out = []
         for d in sorted(found, key=lambda d: d["freq"]):
-            out += self.asm.add(d["freq"], d["frame"], d["flags"], d["snr"], slot)
-        out += self.asm.expire(slot)
-        await self._emit(out, t0)
+            out += asm.add(d["freq"], d["frame"], d["flags"], d["snr"], slot)
+        out += asm.expire(slot)
+        await self._emit(out, t0, name)
 
-    async def _emit(self, out, t0):
+    async def _emit(self, out, t0, name="Normal"):
         for kind, m in out:
             msg = as_message(kind, m)
             msg["t"] = int(time.time() * 1000)
+            msg["speed"] = name
+            if msg["from"]:
+                self.heard_speed[_base(msg["from"])] = (name, time.time())
             if kind == "msg":
                 self.history.append(msg)
             if msg["text"] or kind == "msg":
                 await self._out(msg)
                 if kind == "msg":
-                    log.info("JS8 %s %+d dB %4d Hz  %s: %s", time.strftime("%H:%M:%S", time.gmtime(t0)),
-                             msg["snr"], msg["freq"], msg["from"] or "?", msg["text"])
+                    log.info("JS8 %s %+d dB %4d Hz %-6s %s: %s", time.strftime("%H:%M:%S", time.gmtime(t0)),
+                             msg["snr"], msg["freq"], name, msg["from"] or "?", msg["text"])
             if kind == "msg" and self.on_msg:
                 try:
                     await self.on_msg(msg)

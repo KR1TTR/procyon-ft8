@@ -30,27 +30,29 @@ class ChatStation {
 
   // ---- the radio calls these
 
-  hearPart(text, from, snr, freq) {
+  hearPart(text, from, snr, freq, speed) {
     if (!from) from = this.unknownKey(freq);   // real radio: we missed the frame with the sender's call
-    this.arriving.set(from, { text: JS8.clean(text), snr, freq, t: Date.now() });
+    this.arriving.set(from, { text: JS8.clean(text), snr, freq, speed, t: Date.now() });
     this.onChange();
   }
 
   // Rows still "arriving" with no new frame for maxMs: the rest was never
-  // heard (or listening restarted: new speed, band, reload). Returns how many.
+  // heard (or listening restarted: band change, reload). Returns how many.
+  // maxMs may be a function of the row (each speed has its own slot length).
   dropStale(maxMs, now = Date.now()) {
     let n = 0;
-    for (const [k, a] of this.arriving) if (now - a.t > maxMs) { this.arriving.delete(k); n++; }
+    for (const [k, a] of this.arriving) if (now - a.t > (typeof maxMs === 'function' ? maxMs(a) : maxMs)) { this.arriving.delete(k); n++; }
     return n;
   }
 
   // t / old: a message heard earlier, replayed (e.g. after a page reload) -
   // shown at its own time, and no answer is suggested for it.
-  hear(text, from, snr, freq, t, old) {
+  // speed: the JS8 speed it was sent at (Procyon listens at all four).
+  hear(text, from, snr, freq, t, old, speed) {
     const p = JS8.parse(text), now = t || Date.now();
     if (!from) {                // sender unknown (its first frame was missed): band activity only
       this.arriving.delete(this.unknownKey(freq));
-      this.band.push({ id: ++this.seq, t: now, from: '?', to: p.to, body: p.body, text: p.text, snr, freq, hb: false, toMe: false, old });
+      this.band.push({ id: ++this.seq, t: now, from: '?', to: p.to, body: p.body, text: p.text, snr, freq, hb: false, toMe: false, old, speed });
       if (this.band.length > 500) this.band.shift();
       this.onChange();
       return;
@@ -62,6 +64,7 @@ class ChatStation {
     // Heard list
     const h = this.heard.get(from) || { call: from, hbOnly: true };
     Object.assign(h, { snr, freq, last: now });
+    if (speed) h.speed = speed;
     if (!hb) h.hbOnly = false;
     const grid = p.body.match(/\b([A-R]{2}[0-9]{2}([A-X]{2})?)$/);
     if (grid && (hb || p.cmd === 'GRID' || /\bCQ\b/.test(p.body))) h.grid = grid[1];
@@ -69,14 +72,14 @@ class ChatStation {
     if (JS8.isGroup(p.to) && !this.groups.has(p.to) && p.to !== '@HB') this.heardGroups = (this.heardGroups || new Set()).add(p.to);
 
     // Band activity
-    this.band.push({ id: ++this.seq, t: now, from, to: p.to, body: p.body, text: p.text, snr, freq, hb, toMe, old });
+    this.band.push({ id: ++this.seq, t: now, from, to: p.to, body: p.body, text: p.text, snr, freq, hb, toMe, old, speed });
     if (this.band.length > 500) this.band.shift();
 
     // Conversations: messages to us, and to groups we listen to (not heartbeats)
     const key = toMe ? from : (this.groups.has(p.to) && !hb ? p.to : null);
     if (key) {
       const c = this.convo(key);
-      c.msgs.push({ id: ++this.seq, dir: 'rx', from, body: p.body, t: now, snr, old });
+      c.msgs.push({ id: ++this.seq, dir: 'rx', from, body: p.body, t: now, snr, old, speed });
       c.unread++;
     }
     // Anything from a station we sent to means our message got there.

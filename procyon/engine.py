@@ -31,7 +31,7 @@ from .system import BUNDLED_CTY, NO_WINDOW, find_cty, find_tool, serial_ports, t
 from .udp import WsjtxUdp
 from .js8.rx import JS8_DIALS, SPEEDS as JS8_SPEEDS, Js8Rx
 from .js8 import tx as js8tx
-from .js8.auto import AutoReply as Js8Auto, IDLE_SEC as JS8_IDLE_SEC
+from .js8.auto import AutoReply as Js8Auto, IDLE_SEC as JS8_IDLE_SEC, base as js8auto_base, is_call as js8auto_is_call
 from .fsq.rx import FsqRx
 from .fsq import bands as fsq_bands
 from .rig import Rig
@@ -1680,14 +1680,15 @@ class Engine:
         """A complete JS8 message was heard: answer it automatically if the rules say so."""
         a, now = self.js8auto, time.time()
         busy = self.js8tx is None or self.js8tx.busy
-        r = a.decide(msg, self.s["mycall"], now, speed=self.js8.speed if self.js8 else "Normal", busy=busy)
+        heard_at = msg.get("speed") or (self.js8.speed if self.js8 else "Normal")
+        r = a.decide(msg, self.s["mycall"], now, speed=heard_at, busy=busy)
         a.note_heard(msg, now)
         if r is None:
             return
         if self.js8 is None or self.js8tx is None or not self.js8.tx or self.s["demo"] or not self.clients:
             log.info("JS8 automatic %s answer to %s not sent (can't transmit now)", r["kind"], r["to"])
             return
-        speed = JS8_SPEEDS[self.js8.speed]
+        speed = JS8_SPEEDS[heard_at]      # answer at the speed they sent at (JS8Call stations listen at one)
         try:
             frames = js8tx.frames_for(self.s["mycall"], self.s["mygrid"], r["text"], speed=speed)
         except ValueError as e:
@@ -1698,9 +1699,9 @@ class Engine:
         self._js8_auto_n += 1
         rid = f"auto-{self._js8_auto_n}"
         to, body = r["text"].split(" ", 1)
-        log.info("JS8 automatic %s answer to %s at %d Hz", r["kind"], r["to"], freq)
+        log.info("JS8 automatic %s answer to %s at %d Hz, %s", r["kind"], r["to"], freq, heard_at)
         await self._js8_report({"type": "autotx", "id": rid, "kind": r["kind"], "to": to, "body": body,
-                                "text": r["text"], "freq": freq})
+                                "text": r["text"], "freq": freq, "speed": heard_at})
         self._js8_queue(rid, frames, freq, speed, r["text"])
 
     async def _js8_on_air(self, info):
@@ -1719,7 +1720,8 @@ class Engine:
             return await refuse("the demo band doesn't transmit")
         if not self.s["mycall"]:
             return await refuse("set your callsign in Settings first")
-        speed = JS8_SPEEDS[self.js8.speed]
+        name = self._js8_speed_for(str(m.get("text", "")))
+        speed = JS8_SPEEDS[name]
         try:
             frames = js8tx.frames_for(self.s["mycall"], self.s["mygrid"], str(m.get("text", "")), speed=speed)
         except ValueError as e:
@@ -1730,7 +1732,20 @@ class Engine:
             freq = 1500
         freq = max(300, min(2950, freq))
         self.js8auto.own_sent = self.js8auto.active = time.time()
+        await self._js8_report({"type": "txspeed", "id": rid, "speed": name})
         self._js8_queue(rid, frames, freq, speed, " ".join(str(m.get("text", "")).upper().split()))
+
+    def _js8_speed_for(self, text):
+        """The speed a typed message goes out at: a message straight to a
+        station we heard lately goes at THEIR speed (a JS8Call station only
+        listens at its own); CQs, @groups and heartbeats at the speed buttons'."""
+        words = [w.rstrip(":,") for w in " ".join(text.upper().split()).split(" ")]
+        if words[0] == "DE" or words[0] == self.s["mycall"].upper():
+            words = words[2:] if len(words) > 2 and words[0] == "DE" else words[1:]
+        to = words[0].rstrip(":,") if words else ""
+        if to and not to.startswith("@") and js8auto_is_call(js8auto_base(to)):
+            return self.js8.speed_for(to)
+        return self.js8.speed
 
     def _js8_queue(self, rid, frames, freq, speed, text):
         task = self.js8tx.submit(rid, frames, freq, speed, text)
@@ -2349,14 +2364,15 @@ class Engine:
         elif t == "js8_count":
             # the chat screen's "how long on the air" line: the exact number of
             # frames Send would make of this text (nothing is sent)
-            n = None
+            n = speed = None
             if self.js8 is not None:
+                speed = self._js8_speed_for(str(m.get("text", "")))
                 try:
                     n = len(js8tx.frames_for(self.s["mycall"] or "K1ABC", self.s["mygrid"], str(m.get("text", ""))[:500],
-                                             speed=JS8_SPEEDS[self.js8.speed]))
+                                             speed=JS8_SPEEDS[speed]))
                 except Exception:  # noqa: BLE001 - the page falls back to its own estimate
                     n = None
-            return {"type": "js8", "m": {"type": "count", "id": m.get("id"), "text": m.get("text"), "n": n}}
+            return {"type": "js8", "m": {"type": "count", "id": m.get("id"), "text": m.get("text"), "n": n, "speed": speed}}
         elif t == "js8_active":
             # a click or key press on Procyon's page: the operator is at the station
             was_idle = self.js8auto.idle(time.time())

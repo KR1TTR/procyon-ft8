@@ -183,9 +183,8 @@ def test_our_own_transmission_is_not_shown_as_heard():
             out.append(o["m"])
         rx = Js8Rx(lambda a, b: x.astype("<i2"), lambda n: None, lambda: t0 + 4.5,
                    lambda: 0.0, lambda: ("radio", None), send)
-        rx.speed = "Turbo"
         rx.keyed = keyed
-        await rx._one_slot()
+        await rx._one_slot("Turbo")
         return [m for m in out if m["type"] in ("part", "msg")]
     heard = asyncio.run(run(None))
     assert heard and "TEST" in heard[-1]["text"], heard       # someone else's signal: shown
@@ -223,11 +222,11 @@ def test_half_heard_messages_finish_while_we_send_or_it_is_silent():
             out.append(o["m"])
         rx = Js8Rx(lambda a, b: audio, lambda n: None, lambda: 6000.0 + 4.5,
                    lambda: 0.0, lambda: ("radio", None), send)
-        rx.speed = "Turbo"                       # 6 s slots: 6000 s = slot 1000
-        rx.keyed = keyed
+        rx.keyed = keyed                         # Turbo: 6 s slots, 6000 s = slot 1000
         first = js8msg.build_frames("W9XYZ", "EN52", "K1ABC HOW ARE YOU TODAY OM", speed="turbo")[0]
-        assert rx.asm.add(1200, *first, -10, 996) == [("part", rx.asm.open[0])]
-        await rx._one_slot()
-        return [m["type"] for m in out if m["type"] in ("part", "msg")], rx.asm.open
+        asm = rx.asm["Turbo"]
+        assert asm.add(1200, *first, -10, 996) == [("part", asm.open[0])]
+        await rx._one_slot("Turbo")
+        return [m["type"] for m in out if m["type"] in ("part", "msg")], asm.open
     assert asyncio.run(run(lambda a, b: True, None)) == (["msg"], []), "a slot we sent in"
     assert asyncio.run(run(None, np.zeros(6 * 12000, "<i2"))) == (["msg"], []), "a silent slot"
