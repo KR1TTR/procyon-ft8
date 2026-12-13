@@ -164,7 +164,7 @@ function renderHeard() {
     const unread = me.convos.get(h.call)?.unread, typing = replying().includes(h.call);
     return `<div class="hrow ${unread || typing ? 'calling' : ''} ${h.call === current ? 'open' : ''} ${h.hbOnly ? 'hb-only' : ''}" data-call="${h.call}"
          title="${h.hbOnly ? 'Only heard by heartbeat so far. ' : ''}Click to chat">
-      <span class="call">${h.call}${h.hbOnly ? '<span class="hb">♥</span>' : ''}${typing ? '<span class="more" title="Sending you a message"><i></i><i></i><i></i></span>' : ''}</span>
+      <span class="call">${h.call}${h.hbOnly ? '<span class="hb">♥</span>' : ''}${speedTag(h.speed)}${typing ? '<span class="more" title="Sending you a message"><i></i><i></i><i></i></span>' : ''}</span>
       <span class="snr" style="--c:${snrColor(h.snr)}">${JS8.fmtSnr(h.snr)}</span>
       <span class="ago" title="minutes:seconds since last heard">${ago(h.last)}</span>
       <span class="meta">${h.grid ? `<span class="grid">${h.grid}</span> · ${dist(h.grid)} · ` : ''}${h.freq} Hz</span>
@@ -218,13 +218,13 @@ function bandRows() {
   const rows = withSep(me.band.slice(-200).map(b => [b.old, `
     <div class="brow ${b.hb ? 'hb' : ''} ${b.mine ? 'mine' : ''} ${b.toMe ? 'to-me' : ''} ${b.old ? 'old' : ''}" ${b.mine || b.from === '?' ? '' : `data-call="${b.from}"`}>
       <span class="t">${hhmmss(b.t)}</span><span class="snr" style="--c:${b.mine ? 'var(--tx)' : snrColor(b.snr)}">${b.mine ? 'TX' : JS8.fmtSnr(b.snr)}</span>
-      <span class="hz">${b.mine ? (b.msg?.freq ?? myFreq) : b.freq}</span><span class="text">${fmtText(b.from, b.to, b.body)}${b.msg?.auto ? ' <span class="auto-tag" title="Procyon answered this automatically">auto</span>' : ''}</span>
+      <span class="hz">${b.mine ? (b.msg?.freq ?? myFreq) : b.freq}</span><span class="text">${fmtText(b.from, b.to, b.body)}${speedTag(b.mine ? b.msg?.speed : b.speed, b.mine)}${b.msg?.auto ? ' <span class="auto-tag" title="Procyon answered this automatically">auto</span>' : ''}</span>
     </div>`]));
   for (const [from, a] of me.arriving) {
     const p = JS8.parse(a.text);
     const who = from.startsWith('?') ? '?' : from;
     rows.push(`<div class="brow arriving" ${who === '?' ? '' : `data-call="${from}"`}><span class="t">…</span><span class="snr" style="--c:${snrColor(a.snr)}">${JS8.fmtSnr(a.snr)}</span>
-      <span class="hz">${a.freq}</span><span class="text">${fmtText(who, p.to, p.body)}<span class="more"><i></i><i></i><i></i></span></span></div>`);
+      <span class="hz">${a.freq}</span><span class="text">${fmtText(who, p.to, p.body)}${speedTag(a.speed)}<span class="more"><i></i><i></i><i></i></span></span></div>`);
   }
   return rows.join('') || '<div class="empty">Nothing heard yet.</div>';
 }
@@ -245,8 +245,8 @@ function renderChat() {
       ? `Group <b>${current}</b> · messages to everyone listening for it`
       : `Chatting with <b>${current}</b>${h?.grid ? ` · ${h.grid} · ${dist(h.grid)}` : ''}${h ? ` · last heard ${ago(h.last)} ago` : ''}`;
     const bubbles = withSep((c?.msgs || []).map(m => [m.old, m.dir === 'tx' ? `
-      <div class="bubble tx"><span class="who">You <span class="m">${hhmmss(m.t)}${m.auto ? ' · sent automatically' : ''}</span></span>${esc(m.body)}${txState(m)}</div>` : `
-      <div class="bubble rx ${m.old ? 'old' : ''}"><span class="who">${m.from} <span class="m">${hhmmss(m.t)} · ${JS8.fmtSnr(m.snr)} dB</span></span>${esc(m.body)}</div>`]));
+      <div class="bubble tx"><span class="who">You <span class="m">${hhmmss(m.t)}${m.speed && m.speed !== 'Normal' ? ` · ${m.speed}` : ''}${m.auto ? ' · sent automatically' : ''}</span></span>${esc(m.body)}${txState(m)}</div>` : `
+      <div class="bubble rx ${m.old ? 'old' : ''}"><span class="who">${m.from} <span class="m">${hhmmss(m.t)} · ${JS8.fmtSnr(m.snr)} dB${m.speed && m.speed !== 'Normal' ? ` · ${m.speed}` : ''}</span></span>${esc(m.body)}</div>`]));
     // frames still coming in: from this station to us, or to this group
     for (const [from, a] of me.arriving) {
       const p = JS8.parse(a.text);
@@ -303,10 +303,10 @@ function tidy(to, text) {
 // How many frames a text takes. Inside Procyon the exact number comes from
 // the same packer Send uses (asked in the background, nothing is sent); until
 // it answers - or in the simulator - the page's own estimate stands in.
-const counts = new Map();                // text -> exact frames (from Procyon)
+const counts = new Map();                // text -> {n, speed}: exact frames and the speed it goes at (from Procyon)
 let countAsked = new Set(), countTimer = null;
 function frameCount(text) {
-  if (counts.has(text)) return { n: counts.get(text), exact: true };
+  if (counts.has(text)) return { ...counts.get(text), exact: true };
   if (EMBEDDED && live && live.readyState === 1 && !countAsked.has(text)) {
     countAsked.add(text);
     clearTimeout(countTimer);
@@ -314,6 +314,25 @@ function frameCount(text) {
     countTimer = setTimeout(() => ask.forEach(t => live.send(JSON.stringify({ type: 'count', text: t }))), 150);
   }
   return { n: JS8.frames(text), exact: false };
+}
+
+// The speed a message goes out at. Procyon hears all four speeds; anything
+// sent straight to a station goes at the speed that station last used (a
+// JS8Call station only listens at its own) - CQs, @groups and heartbeats at
+// the speed buttons'. Procyon decides (engine _js8_speed_for); this is the
+// page's guess until it answers.
+function sendTarget(to, body) {           // who a message is for: the To box, else its first word
+  if (to) return to;
+  const w = (body || '').split(' ').filter(x => x !== 'DE' && x !== me.call)[0] || '';
+  return JS8.isCall(w.replace(/[:,]$/, '')) ? w.replace(/[:,]$/, '') : '';
+}
+function sendSpeed(to, fc) {
+  if (fc && fc.exact && fc.speed) return fc.speed;
+  const h = to && !JS8.isGroup(to) ? me.heard.get(to) : null;
+  return h && h.speed && Date.now() - h.last < 30 * 60 * 1000 ? h.speed : link.speed;
+}
+function speedTag(s, mine) {
+  return s && s !== 'Normal' ? ` <span class="speed-tag" title="Sent at ${s} speed${mine ? '' : ` - what you send this station goes out at ${s} too`}">${s}</span>` : '';
 }
 
 function tidyNote(to, body) {
@@ -404,13 +423,13 @@ $('spotBtn').onclick = () => {
 function updateMeter() {
   const to = toVal, body = JS8.clean($('txt').value);
   const fc = body ? frameCount(to ? `${to} ${body}` : body) : { n: 0 }, n = fc.n;
-  const speed = link.speed, sec = n * JS8.SPEEDS[speed];
+  const target = sendTarget(to, body), speed = sendSpeed(target, fc), sec = n * JS8.SPEEDS[speed];
   if (!n) return setHTML($('meter'), '<span>Type to see how long it takes on the air</span>');
   const dur = sec >= 60 ? `${Math.floor(sec / 60)} min${sec % 60 ? ' ' + (sec % 60) + ' s' : ''}` : `${sec} s`;
   const bars = Array.from({ length: Math.min(n, 16) }, (_, i) => `<i class="${i === 0 && to ? 'hdr' : ''}"></i>`).join('');
   $('meter').className = 'meter' + (sec > 90 ? ' long' : '');
   setHTML($('meter'), `<span class="frames">${bars}${n > 16 ? '…' : ''}</span>
-    <span>${fc.exact ? '' : 'about '}<b>${n} frame${n > 1 ? 's' : ''}</b> · <b>${dur}</b> at ${speed}</span>
+    <span>${fc.exact ? '' : 'about '}<b>${n} frame${n > 1 ? 's' : ''}</b> · <b>${dur}</b> at ${speed}${speed !== link.speed && target ? ` (${target}'s speed)` : ''}</span>
     ${sec > 90 ? '<span>long - maybe split it</span>' : ''}${txFreqFor(to) !== myFreq ? `<span class="hb-note">goes out at <b>${txFreqFor(to)} Hz</b> - heartbeats stay in ${HB_LO}-${HB_HI} Hz</span>` : ''}${tidyNote(to, body)}`);
 }
 $('meter').addEventListener('click', e => {
@@ -712,7 +731,9 @@ setInterval(renderAuto, 10000);
 // Procyon closes a message after 3 slots with no new frame; anything still
 // "arriving" after 5 slots never will be (speed or band change, restart).
 const STALE_SLOTS = 5;
-setInterval(() => { if (me && me.dropStale(STALE_SLOTS * link.frameSec * 1000)) render(); }, 2000);
+setInterval(() => {
+  if (me && me.dropStale(a => STALE_SLOTS * (link.fast ? 1 : JS8.SPEEDS[a.speed || link.speed]) * 1000)) render();
+}, 2000);
 
 // ---------------------------------------------------------------- clock, cycle, waterfall
 $('wfStrip').addEventListener('click', e => {
@@ -848,7 +869,7 @@ function handleLive(m, ws) {
     if (m.type === 'count') {              // Procyon's exact frame count for a text
       if (!Number.isInteger(m.n) || m.n < 1) return;   // couldn't count it: keep the estimate (and don't ask again)
       countAsked.delete(m.text);
-      counts.set(m.text, m.n);
+      counts.set(m.text, { n: m.n, speed: m.speed });
       if (counts.size > 200) counts.delete(counts.keys().next().value);
       updateMeter();
       return;
@@ -882,23 +903,30 @@ function handleLive(m, ws) {
       $('sendBtn').title = !liveTx ? 'Set your callsign in Settings to send'
         : txTest() ? `Plays the message into ${liveTx.to || liveTx}, a test sound device - the radio isn't connected to it`
         : 'Transmits the message on your radio, one frame per slot. Stop (or Esc, or Halt) stops it at once.';
-    } else if (m.type === 'part') { if (m.from !== me.call) me.hearPart(m.text, m.from, m.snr, m.freq); }
+    } else if (m.type === 'part') { if (m.from !== me.call) me.hearPart(m.text, m.from, m.snr, m.freq, m.speed); }
     else if (m.type === 'msg') {
       if (m.from && m.from === me.call) {     // our own signal, heard back (test sound device loops it round)
         // which of ours: the one that finished just before, on that audio frequency
         const sent = [...txMsgs.values()].find(x => !x.heardBack && x.end && Math.abs(x.freq - m.freq) <= 10 && m.t >= x.end - 1000 && m.t <= x.end + 4000);
         if (sent) sent.heardBack = true;
         render();
-      } else me.hear(m.text, m.from, m.snr, m.freq, m.t);
+      } else {
+        if (m.from && m.speed && me.heard.get(m.from)?.speed !== m.speed) { counts.clear(); countAsked.clear(); }   // their speed changed
+        me.hear(m.text, m.from, m.snr, m.freq, m.t, false, m.speed);
+      }
     }
     else if (m.type === 'autotx') {        // Procyon answered SNR? / a heartbeat by itself
       if (!me) return;
       const sent = me.send(m.to, m.body);
       if (!sent) return;
-      Object.assign(sent, { auto: m.kind, freq: m.freq });
+      Object.assign(sent, { auto: m.kind, freq: m.freq, speed: m.speed });
       if (toVal === m.to && JS8.clean($('txt').value) === m.body) $('txt').value = '';   // it's sent already
       txMsgs.set(m.id, sent);
       render(); updateStop();
+    }
+    else if (m.type === 'txspeed') {          // the speed Procyon picked for a message you sent
+      const sent = txMsgs.get(m.id);
+      if (sent) { sent.speed = m.speed; render(); }
     }
     else if (m.type === 'txplan' || m.type === 'txdone') {
       const sent = txMsgs.get(m.id);
@@ -910,7 +938,7 @@ function handleLive(m, ws) {
       updateStop();
     }
     else if (m.type === 'history') {          // what the helper heard before this page opened
-      for (const h of m.msgs) if (h.from !== me.call) me.hear(h.text, h.from, h.snr, h.freq, h.t, true);
+      for (const h of m.msgs) if (h.from !== me.call) me.hear(h.text, h.from, h.snr, h.freq, h.t, true, h.speed);
       // leave out what was cleared before the reload
       me.band = me.band.filter(b => b.t > clearedAt('all'));
       for (const c of me.convos.values()) { c.msgs = c.msgs.filter(x => x.t > clearedAt(c.key)); c.unread = 0; }

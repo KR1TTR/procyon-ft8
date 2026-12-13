@@ -105,7 +105,7 @@ def test_engine_answers_snr_on_the_air_and_never_sends_heartbeats():
             await e._js8_off()
         autos = [m["m"] for m in st.sent if m.get("type") == "js8" and m["m"]["type"] == "autotx"]
         assert autos == [{"type": "autotx", "id": "auto-1", "kind": "snr", "to": "W7XYZ", "body": "SNR -09",
-                          "text": "W7XYZ SNR -09", "freq": 1650}], autos
+                          "text": "W7XYZ SNR -09", "freq": 1650, "speed": "Turbo"}], autos
         assert st.ptt == [True, False] and len(st.played) == 1, (st.ptt, len(st.played))
         assert st.done() == [{"type": "txdone", "id": "auto-1"}], st.done()
     asyncio.run(run())

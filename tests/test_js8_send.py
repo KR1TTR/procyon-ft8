@@ -248,7 +248,7 @@ def test_frame_count_for_the_meter_sends_nothing():
             for text, n in (("W9XYZ HEARTBEAT SNR -03", 1), ("W9XYZ HW CPY?", 1), (TEXT, None)):
                 r = await e.command({"type": "js8_count", "id": 5, "text": text})
                 want = len(js8msg.build_frames("K1ABC", "FN42", text, speed="turbo")) if n is None else n
-                assert r == {"type": "js8", "m": {"type": "count", "id": 5, "text": text, "n": want}}, (text, r)
+                assert r == {"type": "js8", "m": {"type": "count", "id": 5, "text": text, "n": want, "speed": "Turbo"}}, (text, r)
         finally:
             await e._js8_off()
         assert st.played == [] and st.ptt == [] and e.tx_task is None

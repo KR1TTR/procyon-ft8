@@ -6,7 +6,7 @@
 <title>Procyon JS8 chat</title>
 <link rel="icon" href="icon.svg">
 <link rel="stylesheet" href="/static/palettes.css?v=2">
-<link rel="stylesheet" href="chat.css?v=24">
+<link rel="stylesheet" href="chat.css?v=25">
 </head>
 <body>
 
@@ -32,7 +32,7 @@
   <div class="brand"><img src="icon.svg" alt=""> Procyon</div>
   <button class="band-btn"><span class="freq">7.078</span><span class="unit">MHz</span><span class="band-name">40m</span></button>
   <span class="seg mode-seg" title="FT8/FT4 live in Procyon itself"><button disabled>FT8</button><button disabled>FT4</button><button class="on">JS8</button></span>
-  <span class="seg small" id="speedSeg" title="JS8 speed: how long each frame (chunk of text) is on the air">
+  <span class="seg small" id="speedSeg" title="JS8 speed for CQs, heartbeats and calls to new stations: how long each frame (chunk of text) is on the air. Procyon hears all four speeds, and anything sent straight to a station goes at the speed that station uses.">
     <button>Slow</button><button class="on">Normal</button><button>Fast</button><button>Turbo</button>
   </span>
   <div class="clock">
@@ -132,9 +132,9 @@
 <script src="/static/wfschemes.js?v=1"></script>
 <script src="js8.js?v=25"></script>
 <script src="link.js?v=23"></script>
-<script src="station.js?v=25"></script>
+<script src="station.js?v=26"></script>
 <script src="bots.js?v=23"></script>
 <script src="layout.js?v=23"></script>
-<script src="app.js?v=37"></script>
+<script src="app.js?v=40"></script>
 </body>
 </html>

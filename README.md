@@ -342,8 +342,6 @@ across automatically on first start.)
 - **JS8 is new** (1.1). It has been used on the air from Linux; Windows and
   the Mac use the same sound and radio path as FT8, but haven't run JS8 yet -
   please report anything odd.
-- **JS8 listens at one speed at a time**: the one you picked (Slow, Normal,
-  Fast or Turbo). JS8Call can hear all four at once.
 - **JS8 signal reports** are matched to the JS8Call program at Normal speed;
   the other speeds have had little checking.
 - **Two JS8 stations within about 10 Hz** of each other can have their frames
@@ -355,6 +353,15 @@ across automatically on first start.)
 - **FT8, FT4 and JS8** for now; other modes are on the roadmap.
 
 ## Changes
+
+Next version (in testing):
+
+- **JS8 hears all four speeds at once**, like JS8Call: messages sent at
+  Slow, Fast or Turbo show up with a small speed tag. Anything you send
+  straight to a station - your replies and the automatic SNR and heartbeat
+  answers - goes out at the speed that station uses, so you never have to
+  switch speeds by hand. The speed buttons now set the speed for CQs,
+  heartbeats and calls to stations you haven't heard.
 
 1.1.0 (29 November 2026):
 
@@ -846,8 +853,7 @@ macOS, tested on Linux Mint, Manjaro, Windows and macOS. GPLv3 licence.
 
 Next:
 1. **Arch Linux:** publish the package on the AUR.
-2. **JS8:** listen at all four speeds at once, like JS8Call.
-3. **More modes, after tester feedback:**
+2. **More modes, after tester feedback:**
    - **WSPR**: `wsprd` decodes; needs an encoder and its own beacon-style screen
      (2-minute cycles, WSPRnet reporting, band hopping).
    - **The keyboard-mode screen** built for JS8 (chat-style text, a typing

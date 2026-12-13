@@ -379,6 +379,8 @@ dialog#logDlg::backdrop { background: var(--backdrop); }
 /* automatic answers: the "Answer heartbeats" switch and the "auto" tag on what Procyon sent by itself */
 #autoChip { padding: 3px 10px; }
 #autoChip.paused .led { background: var(--me); }
+.speed-tag { font-size: 10px; font-weight: 600; color: var(--info); border: 1px solid color-mix(in srgb, var(--info) 50%, transparent);
+  border-radius: 4px; padding: 0 4px; margin-left: 4px; vertical-align: 1px; white-space: nowrap; }
 .auto-tag { font-size: 10px; font-weight: 600; color: var(--rpt); border: 1px solid color-mix(in srgb, var(--rpt) 50%, transparent);
   border-radius: 4px; padding: 0 4px; margin-left: 4px; vertical-align: 1px; }
 #autoChip[hidden] { display: none; }
