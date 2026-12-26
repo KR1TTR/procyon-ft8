@@ -2,7 +2,7 @@
 
 <img src="procyon/web/icon.svg" alt="" width="96">
 
-**Version 1.1.0** · 29 November 2026
+**Version 1.2.0** · 26 December 2026
 Created by **Justin Stapleton, KR1TTR**, with **Claude Code** (Claude Opus 5.5).
 
 A simpler, friendlier FT8 station (FT4 too, and since 1.1 JS8 keyboard chat),
@@ -356,7 +356,7 @@ across automatically on first start.)
 
 ## Changes
 
-Next version (in testing):
+1.2.0 (26 December 2026):
 
 - **Upload to World Radio League (WRL)**, next to QRZ: make an API key on
   worldradioleague.com (Integrations → Developer API) and paste it in
@@ -371,6 +371,7 @@ Next version (in testing):
   answers - goes out at the speed that station uses, so you never have to
   switch speeds by hand. The speed buttons now set the speed for CQs,
   heartbeats and calls to stations you haven't heard.
+- Big CTY country data of 24 December 2026.
 
 1.1.0 (29 November 2026):
 
@@ -859,6 +860,8 @@ access, packages for Linux (.deb, Arch, zip), Windows (setup and zip) and
 macOS, tested on Linux Mint, Manjaro, Windows and macOS. GPLv3 licence.
 1.0 (November 2026): the first stable release, source public on GitHub.
 1.1: JS8 keyboard chat with Procyon's own JS8 modem.
+1.2: World Radio League upload, all four JS8 speeds at once, the logbook on
+the JS8 screen.
 
 Next:
 1. **Arch Linux:** publish the package on the AUR.
