@@ -251,6 +251,7 @@ class Logbook:
                 "rcvd": q.get("rst_rcvd", ""), "freq": q.get("freq", ""),
                 "date": q.get("qso_date", ""), "time": q.get("time_on", ""),
                 "qrz": q.get("qrzcom_qso_upload_status", "").upper() == "Y",
+                "wrl": q.get("app_procyon_wrl_status", "").upper() == "Y",
                 "lotw": q.get("lotw_qsl_sent", "").upper() == "Y",
                 "park": q.get("my_sig_info", "") if q.get("my_sig", "").upper() == "POTA" else "",
             })

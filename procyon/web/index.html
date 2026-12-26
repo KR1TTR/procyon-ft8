@@ -350,7 +350,7 @@
         <fieldset>
           <legend>Online logbooks</legend>
           <div id="onlineLocal">
-            <p class="hint">With your key saved, an Upload to QRZ button appears next to Export ADIF. Nothing is sent until you click it, and QSOs logged without internet wait until you do. Already uploading with GridTracker? Then you can leave this empty.</p>
+            <p class="hint">With a key saved, an upload button for that logbook appears next to Export ADIF. Nothing is sent until you click it, and QSOs logged without internet wait until you do. Already uploading with GridTracker? Then you can leave these empty.</p>
             <label>QRZ Logbook API key
               <input name="qrz_key_new" type="password" autocomplete="new-password" spellcheck="false">
             </label>
@@ -360,6 +360,15 @@
               <span class="hint" id="qrzMsg"></span>
             </div>
             <p class="hint">On QRZ.com, open your logbook and press "Settings": the key is listed under API.</p>
+            <label>World Radio League (WRL) API key
+              <input name="wrl_key_new" type="password" autocomplete="new-password" spellcheck="false">
+            </label>
+            <div class="radio-tools">
+              <button type="button" class="btn ghost small" id="wrlCheck">Test key</button>
+              <button type="button" class="btn ghost small" id="wrlForget">Remove key</button>
+              <span class="hint" id="wrlMsg"></span>
+            </div>
+            <p class="hint">On worldradioleague.com, open Integrations → Developer API and press "Generate API key". WRL shows the key only once, so paste it here right away.</p>
             <!-- LoTW off (0.9.60):
             <label>LoTW station location (from TQSL)
               <input name="lotw_location" autocomplete="off" spellcheck="false" placeholder="e.g. Home">
