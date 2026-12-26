@@ -1,5 +1,6 @@
 """Upload QSOs to online logbooks: QRZ.com (with the user's Logbook API key)
 and ARRL's LoTW (by handing a file to TQSL, which signs and uploads it).
+World Radio League has its own file, wrl.py.
 
 Uploads happen only when the user clicks the button, so nothing clashes with
 GridTracker and a portable station can send everything once it's back online.
@@ -23,6 +24,8 @@ from .system import IS_MAC, IS_WINDOWS, NO_WINDOW
 SERVICES = {
     # service: (name shown to the user, "sent" field, date field)
     "qrz": ("QRZ", "qrzcom_qso_upload_status", "qrzcom_qso_upload_date"),
+    # ADIF has no field for WRL, so these are app-defined (others ignore them)
+    "wrl": ("WRL", "app_procyon_wrl_status", "app_procyon_wrl_date"),
     # LoTW upload switched off in 0.9.60 (user's choice: ARRL's certificate
     # process doesn't fit Procyon's easy setup). The code below (find_tqsl,
     # lotw_upload) is kept; to bring it back, un-comment this line, the

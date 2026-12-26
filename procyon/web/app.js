@@ -80,7 +80,7 @@ function connect() {
     else if (m.type === "wsjtx_import") applyImport(m);
     else if (m.type === "detect_radio") onDetected(m);
     else if (m.type === "rig_test") onRigTest(m);
-    else if (m.type === "qrz_check") onQrzCheck(m);
+    else if (m.type === "key_check") onKeyCheck(m);
     else if (m.type === "log_import") importMsg(m);
     else if (m.type === "cty_update") ctyMsg(m);
     else if (m.type === "export_marked") { $("#exportMsg").textContent = m.text; $("#exportMsg").classList.add("ok"); }
@@ -1529,7 +1529,7 @@ function renderLog() {
         ${q.band ? `<span class="b">${esc(q.band)}</span>` : ""}
         ${q.tx_pwr ? `<span class="pw">${esc(q.tx_pwr)} W</span>` : ""}
         <span class="r" title="Report sent / received">${esc(q.sent || "—")} / ${esc(q.rcvd || "—")}</span></div>
-      <div class="l2"><span class="where">${where}</span><span class="w">${when} · ${utc} UTC${q.qrz ? `<span class="up" title="Uploaded to QRZ">QRZ</span>` : ""}${q.lotw ? `<span class="up" title="Uploaded to LoTW">LoTW</span>` : ""}${q.park ? `<span class="park" title="POTA activation">${esc(q.park)}</span>` : ""}</span></div>
+      <div class="l2"><span class="where">${where}</span><span class="w">${when} · ${utc} UTC${q.qrz ? `<span class="up" title="Uploaded to QRZ">QRZ</span>` : ""}${q.wrl ? `<span class="up" title="Uploaded to World Radio League">WRL</span>` : ""}${q.lotw ? `<span class="up" title="Uploaded to LoTW">LoTW</span>` : ""}${q.park ? `<span class="park" title="POTA activation">${esc(q.park)}</span>` : ""}</span></div>
       ${q.comment ? `<div class="l3">${esc(q.comment)}</div>` : `<div class="add">+ Add comment or power</div>`}
     </div>`;
   }).join("");
@@ -2145,29 +2145,43 @@ $("#resetLayout").addEventListener("click", () => {
   $("#layoutMode").value = "auto";
   toast("Panel layout reset", "good");
 });
+const KEYED = ["qrz", "wrl"];   // online logbooks set up with an API key
 function showOnlineLogbooks() {
-  form.elements.qrz_key_new.value = "";
-  form.elements.qrz_key_new.placeholder = S.qrz_key_set ? "Key is saved - type a new one to change it" : "Paste your key here";
-  $("#qrzForget").hidden = !S.qrz_key_set;
-  qrzMsg("");
+  for (const svc of KEYED) {
+    const box = form.elements[svc + "_key_new"], saved = S[svc + "_key_set"];
+    box.value = "";
+    box.placeholder = saved ? "Key is saved - type a new one to change it" : "Paste your key here";
+    $(`#${svc}Forget`).hidden = !saved;
+    keyMsg(svc, "");
+  }
   // LoTW off (0.9.60):
   // $("#tqslHint").innerHTML = S.tqsl_found
   //   ? "Type the name exactly as it appears in TQSL's \"Station Locations\" tab. Procyon hands your QSOs to TQSL, which signs and uploads them."
   //   : "TQSL, ARRL's LoTW program, isn't installed on this computer. Install it from lotw.arrl.org and set up your callsign certificate and a station location, then come back here.";
 }
 // Results show inside Settings: notices (toasts) would be hidden behind it.
-function qrzMsg(text, ok) {
-  $("#qrzMsg").textContent = text;
-  $("#qrzMsg").classList.toggle("ok", !!ok);
+function keyMsg(svc, text, ok) {
+  const el = $(`#${svc}Msg`);
+  el.textContent = text;
+  el.classList.toggle("ok", !!ok);
 }
-$("#qrzCheck").addEventListener("click", () => {
-  qrzMsg("Asking QRZ…");
-  $("#qrzCheck").disabled = true;
-  send({ type: "qrz_check", key: form.elements.qrz_key_new.value.trim() });
-});
-function onQrzCheck(m) {
-  $("#qrzCheck").disabled = false;
-  qrzMsg((m.ok ? "✓ " : "✗ ") + m.text, m.ok);
+for (const svc of KEYED) {
+  const name = svc.toUpperCase();
+  $(`#${svc}Check`).addEventListener("click", () => {
+    keyMsg(svc, `Asking ${name}…`);
+    $(`#${svc}Check`).disabled = true;
+    send({ type: "key_check", service: svc, key: form.elements[svc + "_key_new"].value.trim() });
+  });
+  $(`#${svc}Forget`).addEventListener("click", () => {
+    send({ type: "settings", settings: { [svc + "_key_forget"]: true } });
+    S[svc + "_key_set"] = false;
+    showOnlineLogbooks();
+    keyMsg(svc, `✓ ${name} key removed.`, true);
+  });
+}
+function onKeyCheck(m) {
+  $(`#${m.service}Check`).disabled = false;
+  keyMsg(m.service, (m.ok ? "✓ " : "✗ ") + m.text, m.ok);
 }
 // Logbook import (Settings → Advanced): results show inline - notices would be
 // hidden behind the Settings window.
@@ -2222,12 +2236,6 @@ $("#adifFile").addEventListener("change", async () => {
   } catch {
     importMsg({ ok: false, text: "Couldn't send the file to Procyon - is it still running?" });
   }
-});
-$("#qrzForget").addEventListener("click", () => {
-  send({ type: "settings", settings: { qrz_key_forget: true } });
-  S.qrz_key_set = false;
-  showOnlineLogbooks();
-  qrzMsg("✓ QRZ key removed.", true);
 });
 form.addEventListener("submit", (e) => {
   if (e.submitter && e.submitter.value !== "save") return;

@@ -156,12 +156,12 @@ transmitting.
   (`<P4/WE9V> KR1TTR -05`). Every message is checked with WSJT-X's encoder,
   and both full calls are logged. (A call like `KR1TTR/QRP` can't send
   "CQ POTA" in FT8; its CQ goes out as a plain CQ.)
-- **Upload to QRZ:** put your QRZ Logbook API key in *Settings → Logbook →
-  Online logbooks*. An *Upload to QRZ* button then
-  appears next to *Export ADIF*, showing how many QSOs haven't been sent yet.
+- **Upload to QRZ and World Radio League (WRL):** put your QRZ Logbook API key
+  and/or your WRL API key in *Settings → Logbook → Online logbooks*. An upload
+  button for each then appears next to *Export ADIF*, showing how many QSOs haven't been sent yet.
   Nothing is sent until you click, so it never clashes with GridTracker, and a
   portable station can log offline and send everything once it's back online.
-  Each QSO remembers where it has been uploaded (standard ADIF fields), so a
+  Each QSO remembers where it has been uploaded (in ADIF fields), so a
   failed upload just stays queued; QSOs the service already has count as done.
   The demo log is never uploaded.
 - **Find a clear spot:** the button on the *All messages* line moves your
@@ -266,6 +266,7 @@ Good to know:
 | Simulated band for `--demo` | `procyon/demo.py` |
 | PIN sign-in for remote devices | `procyon/auth.py` |
 | Upload to QRZ (LoTW code kept, switched off) | `procyon/uploads.py` |
+| Upload to World Radio League | `procyon/wrl.py` |
 | WSJT-X-compatible UDP (GridTracker, JTAlert, loggers) | `procyon/udp.py` |
 | WSJT-X import, Hamlib rig list | `procyon/setup_help.py` |
 | Web server | `procyon/server.py` |
@@ -327,7 +328,8 @@ across automatically on first start.)
   a slow 8-core laptop a busy FT8 cycle takes about 3 s (the first decodes
   appear after about 0.5 s). WSJT-X's `jt9` can be chosen in Settings →
   Advanced as a fallback.
-- **Online logbooks:** upload to QRZ.com only (needs your QRZ Logbook API key).
+- **Online logbooks:** upload to QRZ.com and World Radio League only (each needs
+  your API key).
   For LoTW, eQSL or Club Log, use *Export ADIF* with their own tools.
 - **FT4 is new** (since 0.9.37). It works on the air, but has had far less use
   than FT8.
@@ -356,6 +358,10 @@ across automatically on first start.)
 
 Next version (in testing):
 
+- **Upload to World Radio League (WRL)**, next to QRZ: make an API key on
+  worldradioleague.com (Integrations → Developer API) and paste it in
+  *Settings → Logbook*. As with QRZ, nothing is sent until you click. A whole
+  logbook goes as one file; QSOs WRL already has are skipped.
 - **JS8 hears all four speeds at once**, like JS8Call: messages sent at
   Slow, Fast or Turbo show up with a small speed tag. Anything you send
   straight to a station - your replies and the automatic SNR and heartbeat

@@ -198,7 +198,7 @@ every Procyon tab. <b>Halt</b> or <kbd>Esc</kbd> always stops it straight away.<
       log from before the change is kept.</li>
   <li><b>Export ADIF</b> downloads your log in the standard format every logging program reads.
       (Settings → Advanced can make it export only the QSOs you haven't exported before.)</li>
-  <li><b>Upload to QRZ</b> appears once your QRZ key is set (Settings → Logbook). It shows how many QSOs are waiting, and sends them
+  <li><b>Upload to QRZ</b> and <b>Upload to WRL</b> (World Radio League) appear once that key is set (Settings → Logbook). Each shows how many QSOs are waiting, and sends them
       only when you click. QSOs logged without internet wait until you do.</li>
   <li>The <b>NEW</b> and <b>NEW BAND</b> tags in Band activity come from this log. To include QSOs you made before Procyon, import them
       (Settings → Advanced → Logbook import).</li>
@@ -251,7 +251,7 @@ so short messages get through best.</p>
   while you watch the radio's ALC.</td></tr>
 <tr><td>Log QSO</td><td>On a station's tab. JS8 has no fixed order of messages, so Procyon doesn't log by itself: when you've
   had a contact, press <b>Log QSO</b>. It fills in the call, grid, both signal reports, a name it saw and when the chat began;
-  check them, add a note if you like, and press <b>Log QSO</b> again. It goes into your logbook as JS8, ready to upload to QRZ.</td></tr>
+  check them, add a note if you like, and press <b>Log QSO</b> again. It goes into your logbook as JS8, ready to upload.</td></tr>
 <tr><td>Right-click a call</td><td>(Press and hold on a touchscreen.) <b>Look up</b> the station on QRZ in a new tab.</td></tr>
 </table>
 <p class="note"><b>You never type your own call.</b> JS8 puts it in front of every message (everyone sees <code>K1ABC:</code> first),
@@ -277,7 +277,7 @@ you're getting out. Apart from the automatic answers above, Procyon sends nothin
 <tr><td>Station &amp; radio</td><td>Callsign and grid; your name (optional, used by JS8's Name button). Radio control: <b>Detect my radio</b>, <b>Test radio</b> (never transmits), the radio model,
   serial port, baud, the radio mode for FT8 (Data recommended) and how to key the transmitter (PTT).</td></tr>
 <tr><td>Audio</td><td>The sound card the radio's audio comes in on, and the one it goes out on. On Linux, entries marked "ALSA" use the card directly, without the sound server - for cards you've turned off there and set with alsamixer. If the chosen card isn't connected, Procyon says so and won't transmit.</td></tr>
-<tr><td>Logbook</td><td>Add signal reports to log comments. Your QRZ Logbook API key, with <b>Test key</b> and <b>Remove key</b>.</td></tr>
+<tr><td>Logbook</td><td>Add signal reports to log comments. Your QRZ Logbook and World Radio League (WRL) API keys, with <b>Test key</b> and <b>Remove key</b>.</td></tr>
 <tr><td>Display</td><td>Team badges on or off; distances in miles or kilometers (automatic follows your callsign's country);
   the chime for stations calling you; the waterfall's range; the panel layout.</td></tr>
 <tr><td>Network</td><td>Sending decodes and QSOs to GridTracker, JTAlert and loggers, and whether they may control Procyon.
@@ -304,7 +304,7 @@ stacked on narrow ones), <b>Side by side</b>, or <b>Stacked</b> (good for phones
 <h2 id="others">12. Other devices and programs</h2>
 <h3>A tablet, phone or laptop</h3>
 <p>Turn on <b>Remote access</b> (Settings → Network) and choose a PIN. Settings then lists the address to open on the other device,
-on the same home network. You can operate fully from there; a few things (like the PIN, the QRZ key and Quit) can only be changed
+on the same home network. You can operate fully from there; a few things (like the PIN, the QRZ and WRL keys and Quit) can only be changed
 on the computer running Procyon.</p>
 <h3>GridTracker, JTAlert and loggers</h3>
 <p>Procyon talks to them the way WSJT-X does (Settings → Network → Companion apps). With <i>Let them control Procyon</i> on,

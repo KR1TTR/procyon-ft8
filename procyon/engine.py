@@ -24,7 +24,7 @@ from .demo import DemoBand
 from .geo import (BANDS, DEMO_MARK, DEMO_MARKS, Cty, Logbook, band_of, distance_bearing, grid_to_latlon,
                   strip_demo_mark, utc_now)
 from .qso import Qso
-from . import countryfiles, logimport, newversion, pota, uploads, wsjtx_install
+from . import countryfiles, logimport, newversion, pota, uploads, wrl, wsjtx_install
 from .radio_detect import blocked_ports, detect_radios, test_rig
 from .setup_help import hamlib_rigs, import_wsjtx
 from .system import BUNDLED_CTY, NO_WINDOW, find_cty, find_tool, serial_ports, tools
@@ -67,15 +67,15 @@ DEFAULTS = {
     # WSJT-X compatible UDP for GridTracker, JTAlert, loggers (WSJT-X defaults)
     "udp_enabled": True, "udp_host": "127.0.0.1", "udp_port": 2237, "udp_accept": True,
     # online logbooks, uploaded on a click (Settings → Logbook)
-    "qrz_key": "", "lotw_location": "",
+    "qrz_key": "", "wrl_key": "", "lotw_location": "",
     # POTA activation (QSO panel → POTA): parks, where from, when
     "pota_active": False, "pota_parks": [], "pota_grid": "", "pota_state": "",
     "pota_start": "", "pota_end": "",
     # FSQ (listen only): receive frequency, set on the FSQ screen
     "fsq_freq": 1500, "fsq_squelch": None,
 }
-SECRETS = ("remote_pin_hash", "qrz_key")   # never sent to the browser
-LOCAL_ONLY = ("remote_", "qrz_key", "lotw_")  # only the computer running Procyon changes these
+SECRETS = ("remote_pin_hash", "qrz_key", "wrl_key")   # never sent to the browser
+LOCAL_ONLY = ("remote_", "qrz_key", "wrl_key", "lotw_")  # only the computer running Procyon changes these
 POTA_KEYS = ("pota_active", "pota_parks", "pota_grid", "pota_state", "pota_start", "pota_end")
 OWN_COMMANDS = ("pota_", "mode", "fsq_")   # changed by their own commands, not the Settings form
 
@@ -296,7 +296,7 @@ class Engine:
             "settings": {k: v for k, v in self.s.items() if k not in SECRETS},
             "home": self._home(),
             "export": {"new_only": self.s["export_new_only"], "pending": len(self._not_exported())},
-            "qrz_key_set": bool(self.s["qrz_key"]), "tqsl_found": bool(self.tqsl),
+            "qrz_key_set": bool(self.s["qrz_key"]), "wrl_key_set": bool(self.s["wrl_key"]), "tqsl_found": bool(self.tqsl),
             "uploads": self._upload_status(),
             "pota": self._pota_status(),
             "remote": {"enabled": self.s["remote_enabled"], "pin_set": bool(self.s["remote_pin_hash"]),
@@ -1811,10 +1811,10 @@ class Engine:
             self._pota_save(drop=[q])
         log.info("log entry deleted by hand: %s %s %s %s", q.get("call"),
                  q.get("qso_date"), q.get("time_on"), q.get("band"))
-        on_qrz = q.get("qrzcom_qso_upload_status", "").upper() == "Y"
+        on = " and ".join(name for svc, (name, _, _) in uploads.SERVICES.items() if uploads.is_sent(q, svc))
         self.toast(f"Deleted the QSO with {q.get('call', '')}"
-                   + (" - it's still on QRZ; delete it there too" if on_qrz else ""),
-                   "warn" if on_qrz else "good")
+                   + (f" - it's still on {on}; delete it there too" if on else ""),
+                   "warn" if on else "good")
 
     def _logged_entry(self, q: Qso):
         """Index of this QSO's log entry, if it's still in the open logbook."""
@@ -1996,11 +1996,12 @@ class Engine:
     # ---------------------------------------------------- online logbooks
 
     def _logbook_settings(self, new: dict):
-        key = str(new.get("qrz_key_new", "")).strip()
-        if key:
-            self.s["qrz_key"] = key
-        if new.get("qrz_key_forget"):
-            self.s["qrz_key"] = ""
+        for name in ("qrz_key", "wrl_key"):
+            key = str(new.get(name + "_new", "")).strip()
+            if key:
+                self.s[name] = key
+            if new.get(name + "_forget"):
+                self.s[name] = ""
         # LoTW off (0.9.60):
         # if "lotw_location" in new:
         #     self.s["lotw_location"] = str(new["lotw_location"]).strip()
@@ -2011,8 +2012,8 @@ class Engine:
         """Set up, and not the demo log (simulated QSOs never leave Procyon)."""
         if self.s["demo"]:
             return False
-        if service == "qrz":
-            return bool(self.s["qrz_key"])
+        if service in ("qrz", "wrl"):
+            return bool(self.s[service + "_key"])
         return bool(self.s["lotw_location"] and self.tqsl)
 
     def _upload_status(self) -> dict:
@@ -2046,11 +2047,15 @@ class Engine:
                 self.toast(f"Everything is already on {name}", "good")
                 return
             await self.push_state()   # show the button as busy
-            if service == "qrz":
-                pos, problem, dups = await uploads.qrz_upload(self.s["qrz_key"], qsos, Logbook._record)
+            if service in ("qrz", "wrl"):
+                if service == "qrz":
+                    pos, problem, dups = await uploads.qrz_upload(self.s["qrz_key"], qsos, Logbook._record)
+                else:
+                    pos, problem, dups = await wrl.upload(self.s["wrl_key"], qsos, Logbook._record,
+                                                          Logbook.HEADER, self.toast)
                 done = [idxs[p] for p in pos]
                 if dups:
-                    note = "QRZ already had all of them" if dups == len(done) else f"QRZ already had {dups}"
+                    note = f"{name} already had all of them" if dups == len(done) else f"{name} already had {dups}"
             else:   # LoTW - not reachable while LoTW is off (0.9.60)
                 text = Logbook.HEADER + "".join(Logbook._record(uploads.for_upload(q)) for q in qsos)
                 try:
@@ -2060,6 +2065,7 @@ class Engine:
                     problem = str(e)
             book.mark(done, {sent_field: "Y", date_field: utc_now().strftime("%Y%m%d")})
             n = len(done)
+            log.info("upload to %s: %d of %d done%s", name, n, len(qsos), f" - {problem}" if problem else "")
             sent = f"{n} QSO{'s' if n != 1 else ''}" if n else ""
             if problem:
                 left = len(qsos) - n
@@ -2078,15 +2084,18 @@ class Engine:
             self.uploading.discard(service)
             await self.push_state()
 
-    async def _qrz_check(self, key: str) -> dict:
+    async def _key_check(self, service: str, key: str) -> dict:
         """Answered inside Settings (notices would be hidden behind it)."""
-        key = key or self.s["qrz_key"]
+        reply = {"type": "key_check", "service": service, "ok": False}
+        key = key or self.s[service + "_key"]
         if not key:
-            return {"type": "qrz_check", "ok": False, "text": "Paste your QRZ Logbook API key first."}
+            what = {"qrz": "QRZ Logbook", "wrl": "World Radio League"}[service]
+            return {**reply, "text": f"Paste your {what} API key first."}
         try:
-            return {"type": "qrz_check", "ok": True, "text": await uploads.qrz_check(key)}
+            text = await (uploads.qrz_check if service == "qrz" else wrl.check)(key)
+            return {**reply, "ok": True, "text": text}
         except uploads.UploadError as e:
-            return {"type": "qrz_check", "ok": False, "text": str(e)}
+            return {**reply, "text": str(e)}
 
     # ---------------------------------------------------- importing QSOs
 
@@ -2473,11 +2482,11 @@ class Engine:
                 return {"type": "cty_update", "ok": False,
                         "text": "That can only be done on the computer running Procyon."}
             return self._start_cty_update()
-        elif t == "qrz_check":
+        elif t == "key_check" and m.get("service") in ("qrz", "wrl"):
             if not local:
                 self.toast("That can only be done on the computer running Procyon", "warn")
                 return None
-            return await self._qrz_check(str(m.get("key", "")).strip())
+            return await self._key_check(m["service"], str(m.get("key", "")).strip())
         elif t == "export_mark_all":
             if self.s["demo"]:
                 return {"type": "export_marked", "text": "Not in demo mode - switch the demo band off first."}
