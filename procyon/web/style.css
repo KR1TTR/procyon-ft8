@@ -61,6 +61,30 @@ body.js8 .hdr-progress { display: none; }   /* FT8/FT4's QSO steps mean nothing 
 .js8-view { flex: 1 0 auto; display: flex; padding: 0; }
 .js8-view[hidden] { display: none; }
 .js8-view iframe { flex: 1; width: 100%; min-height: calc(100vh - 70px); border: 0; background: transparent; }
+/* The Logbook beside the chat (the FT8 screen's own panel, moved over) */
+.js8-view { position: relative; }
+.js8-log { position: relative; flex: 0 0 var(--log-w, 380px); }
+.js8-log[hidden] { display: none; }
+.js8-log .logbook { position: absolute; inset: 10px 12px 12px 0; height: auto !important; min-height: 0 !important; max-height: none !important; }
+.js8-log .logbook > .card-head { flex-wrap: wrap; }
+.js8-log .grip, .js8-log .movers, .js8-log .sizer { display: none !important; }
+.js8-log-sizer { position: absolute; z-index: 5; top: 10px; bottom: 12px; left: -11px; width: 12px; cursor: col-resize; touch-action: none; }
+.js8-log-sizer::after { content: ""; position: absolute; top: 12px; bottom: 12px; left: 5px; width: 2px; border-radius: 2px; transition: background .15s; }
+.js8-log-sizer:hover::after, .js8-log-sizer.active::after { background: var(--rx); }
+body.sizing-x .js8-view iframe { pointer-events: none; }
+.log-close { display: none; background: none; border: 0; color: var(--muted); font-size: 14px; padding: 2px 4px; cursor: pointer; }
+.log-close:hover { color: var(--text); }
+.js8-log .log-close { display: block; }
+.icon-btn.log-toggle { width: auto; padding: 0 11px; display: flex; align-items: center; gap: 7px; font-size: 12.5px; font-weight: 600; color: var(--muted); }
+.icon-btn.log-toggle[hidden] { display: none; }
+.icon-btn.log-toggle.on { color: var(--rx); border-color: color-mix(in srgb, var(--rx) 45%, transparent); }
+.icon-btn.log-toggle.on svg { stroke: var(--rx); }
+@media (max-width: 1099px) {   /* no room beside the chat: the logbook slides over it */
+  .js8-log { position: absolute; z-index: 6; top: 0; right: 0; bottom: 0; width: min(420px, 100%); }
+  .js8-log .logbook { left: 12px; background: var(--surface); box-shadow: 0 12px 40px rgb(0 0 0 / .5); }
+  .js8-log-sizer { display: none; }
+}
+@media (max-width: 640px) { .log-toggle span { display: none; } }
 .mode-picker.pending { cursor: progress; }
 .mode-picker.pending button { pointer-events: none; }
 .chev path { stroke: var(--muted); stroke-width: 1.5; fill: none; }

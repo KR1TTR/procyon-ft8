@@ -362,6 +362,9 @@ Next version (in testing):
   worldradioleague.com (Integrations → Developer API) and paste it in
   *Settings → Logbook*. As with QRZ, nothing is sent until you click. A whole
   logbook goes as one file; QSOs WRL already has are skipped.
+- **The logbook on the JS8 screen:** the *Logbook* button at the top opens it
+  beside the chat, so you can check, edit and upload your contacts without
+  switching to FT8 or FT4.
 - **JS8 hears all four speeds at once**, like JS8Call: messages sent at
   Slow, Fast or Turbo show up with a small speed tag. Anything you send
   straight to a station - your replies and the automatic SNR and heartbeat

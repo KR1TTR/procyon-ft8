@@ -535,6 +535,57 @@ function renderBandMenu() {
 // blocks transmitting and moves the radio to the JS8 frequency). On the demo
 // band the chat screen keeps its own pretend band. Remembered per device.
 let js8On = false, js8Asked = null, js8Demo = null;
+// The Logbook beside the JS8 chat: the very same panel as on the FT8/FT4
+// screen (editing, uploads, export), moved over while the JS8 screen is up.
+// Open or closed, and its width, are remembered per device.
+const JS8_LOG_W = 380, logbookPanel = $(".logbook"), logbookHome = logbookPanel.parentElement;
+let js8LogOpen = false, js8LogW = JS8_LOG_W;
+try {
+  js8LogOpen = localStorage.getItem("procyon.js8Log") === "1";
+  js8LogW = +localStorage.getItem("procyon.js8LogW") || JS8_LOG_W;
+} catch { /* not stored */ }
+function placeLogbook() {
+  const show = js8On && js8LogOpen, to = show ? $("#js8Log") : logbookHome;
+  if (logbookPanel.parentElement !== to) to.append(logbookPanel);
+  $("#js8Log").hidden = !show;
+  $("#js8LogBtn").hidden = !js8On;
+  $("#js8LogBtn").classList.toggle("on", show);
+  $("#js8LogBtn").setAttribute("aria-pressed", show);
+  sizeJs8Log();
+}
+function sizeJs8Log(w = js8LogW) {      // the chat always keeps room for its panels
+  w = Math.round(Math.max(300, Math.min(innerWidth - 740, w)));
+  $("#js8Log").style.setProperty("--log-w", `${w}px`);
+  return w;
+}
+function openJs8Log(open) {
+  js8LogOpen = open;
+  try { localStorage.setItem("procyon.js8Log", open ? "1" : ""); } catch { /* not stored */ }
+  placeLogbook();
+}
+$("#js8LogBtn").addEventListener("click", () => openJs8Log(!js8LogOpen));
+$("#js8LogClose").addEventListener("click", () => openJs8Log(false));
+addEventListener("resize", () => sizeJs8Log());
+{
+  const h = $("#js8LogSizer");
+  const keep = () => { try { localStorage.setItem("procyon.js8LogW", js8LogW); } catch { /* not stored */ } };
+  h.addEventListener("pointerdown", (e) => {
+    e.preventDefault();
+    h.setPointerCapture(e.pointerId);
+    h.classList.add("active");
+    document.body.classList.add("sizing-x");
+  });
+  h.addEventListener("pointermove", (e) => {
+    if (h.classList.contains("active")) js8LogW = sizeJs8Log(innerWidth - e.clientX);
+  });
+  for (const ev of ["pointerup", "pointercancel"]) h.addEventListener(ev, () => {
+    if (!h.classList.contains("active")) return;
+    h.classList.remove("active");
+    document.body.classList.remove("sizing-x");
+    keep();
+  });
+  h.addEventListener("dblclick", () => { js8LogW = JS8_LOG_W; sizeJs8Log(); keep(); });
+}
 function toJs8Frame(m) {        // the engine's JS8 news -> the chat screen in the frame
   const w = $("#js8Frame").contentWindow;
   if (w && js8On) w.postMessage({ procyonJs8: m.m, history: m.history }, location.origin);
@@ -593,6 +644,7 @@ function showJs8(on, tell = true) {
   if (tell && S && !S.settings.demo) askJs8(on);
   document.body.classList.toggle("js8", on);
   $("#js8View").hidden = !on;
+  placeLogbook();
   const f = $("#js8Frame");
   if (on && !f.src) {
     const st = (S && S.settings) || {};
