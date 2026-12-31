@@ -359,6 +359,8 @@ across automatically on first start.)
 Next version (in testing):
 
 - **FSQ, listen only:** its own screen in the mode menu.
+- **FSQ at 6 baud reads weak signals better**, and calls no longer lose their
+  first letters.
 
 1.2.0 (26 December 2026):
 

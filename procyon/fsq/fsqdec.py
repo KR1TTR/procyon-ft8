@@ -1,10 +1,11 @@
 """FSQ receiver: audio -> characters, as it comes in (FSQ has no time slots).
 
 Many times per symbol it takes a spectrum of the newest symbol's worth of
-audio around the receive frequency and finds the strongest tone. A tone
-that stays put for a few looks, and is in a different place than the last
-one, is the next symbol: the step from the last tone, in tone places, minus
-one, is the symbol (IFK+). Varicode turns symbols into characters.
+audio (more at the fast speeds: WINDOW) around the receive frequency and
+finds the strongest tone. A tone that stays put for a few looks, and is in
+a different place than the last one, is the next symbol: the step from the
+last tone, in tone places, minus one, is the symbol (IFK+). Varicode turns
+symbols into characters.
 
 Like fldigi's FSQ it needs no symbol timing and doesn't care exactly where
 the signal sits within the search range, or if it drifts slowly: only the
@@ -17,10 +18,13 @@ from .fsqenc import CENTER, FS, NTONES, SPACING, SYMLEN
 
 SEARCH_HZ = 250                          # look this far either side of the receive frequency (fldigi: 211)
 LOOKS = 16                               # spectra per symbol
-HITS = 4                                 # ... a tone must stay put this many looks running to count
+HITS = 5                                 # ... a tone must stay put this many looks running to count
+WINDOW = 4096                            # samples in a spectrum, or a whole symbol if that's longer: the fast
+                                         # speeds' short tones stand out of the noise better (fldigi's length)
 SMOOTH = 2                               # spectra averaged (looks)
 SQUELCH_DB = 10.0                        # strongest bin this far above the band's average = a signal
 PACE_SYMBOLS = 6                         # symbols before a receiver's pace counts
+RUN_MISS = 1.0                           # an off-beat symbol undoes this many on the beat (finding a signal's start)
 PACE_TOL = 0.12                          # ... and how close to its own symbol length it must be
 LOSE_TOL = 0.25                          # a picked receiver this far off its pace has lost the signal
 LEVEL_DECAY_DB_S = 4.0                   # the squelch's signal level falls this fast after a signal
@@ -37,8 +41,9 @@ class Demod:
 
     def __init__(self, baud="3", center=CENTER, squelch_db=SQUELCH_DB):
         self.baud, self.center, self.squelch_db = baud, center, squelch_db
-        n = self.symlen = SYMLEN[baud]
-        self.hop = n // LOOKS
+        self.symlen = SYMLEN[baud]
+        self.hop = self.symlen // LOOKS
+        n = self.winlen = max(self.symlen, WINDOW)
         self.win = np.hanning(n)
         hz = np.fft.rfftfreq(NFFT, 1 / FS)
         self.lo = int(np.searchsorted(hz, center - SEARCH_HZ))
@@ -46,7 +51,9 @@ class Demod:
         self.bin_hz = FS / NFFT
         # tone power in the peak bin -> signal power; noise per bin -> per Hz (Hann window;
         # 1.3 = the peak bin misses some of the tone, measured on test signals)
-        sw, sw2 = self.win.sum(), (self.win ** 2).sum()
+        # (a window longer than a symbol: the tone only fills its middle part)
+        mid = (n - self.symlen) // 2
+        sw, sw2 = self.win[mid:n - mid].sum(), (self.win ** 2).sum()
         self.snr_k = 1.3 * 2 * sw2 * (FS / 2) / (sw * sw * 2500)
         self.buf = np.zeros(0)
         self.t = 0                       # samples consumed (start of the next window)
@@ -56,7 +63,8 @@ class Demod:
         self.quiet = 0                   # looks in a row without a signal
         self.sym_snr = []                # SNR of symbols since the last character
         self.sym_t = []                  # when the last symbols came (sample numbers): the signal's speed
-        self.run_from = None             # first symbol of the current run of evenly paced ones
+        self.run_from = None             # first symbol of the current run of (mostly) evenly paced ones
+        self.run_score = 0.0             # ... and how convincing that run is
         self.vdec = varicode.Decoder()
         self.level = -99.0               # smoothed signal level (dB SNR in 2500 Hz): the squelch's measure
 
@@ -66,7 +74,7 @@ class Demod:
     def feed(self, x):
         self.buf = np.concatenate([self.buf, np.asarray(x, dtype=float)])
         out = []
-        n = self.symlen
+        n = self.winlen
         while len(self.buf) >= n:
             out += self._look(self.buf[:n])
             self.buf = self.buf[self.hop:]
@@ -99,7 +107,7 @@ class Demod:
             self.quiet += 1
             if self.quiet == QUIET_SYMBOLS * LOOKS:
                 self.last_hz = None       # transmission over: the next tone starts afresh
-                self.sym_t, self.run_from = [], None
+                self.sym_t, self.run_from, self.run_score = [], None, 0.0
                 return self._char(self.vdec.flush())
             return []
         self.quiet = 0
@@ -124,8 +132,14 @@ class Demod:
         if step == 0:
             return []                     # same tone as before (a wobble, not a new symbol)
         self.last_hz = hz
-        if not self.sym_t or not 0.8 < (self.t - self.sym_t[-1]) / self.symlen < 1.25:
-            self.run_from = self.t       # not at this speed's pace: an even run starts (again) here
+        # where the signal started: symbols at this speed's pace count for the run, others against it.
+        # Noise never gets a run going, and one misread symbol doesn't cost a message its beginning.
+        if self.sym_t and 0.8 < (self.t - self.sym_t[-1]) / self.symlen < 1.25:
+            self.run_score += 1
+        else:
+            self.run_score = max(0.0, self.run_score - RUN_MISS)
+            if not self.run_score:
+                self.run_from = self.t
         self.sym_t = (self.sym_t + [self.t])[-12:]
         self.sym_snr.append(max(self.run_snr))
         return self._char(self.vdec.push(step - 1), hz)
@@ -135,7 +149,7 @@ class Demod:
             return []
         snr = round(float(np.mean(self.sym_snr))) if self.sym_snr else None
         self.sym_snr = []
-        return [{"t": (self.t + self.symlen) / FS, "ch": ch, "snr": snr,
+        return [{"t": (self.t + self.winlen) / FS, "ch": ch, "snr": snr,
                  "hz": round(hz) if hz is not None else None, "baud": self.baud, "lvl": round(self.level, 1)}]
 
     def pace(self):
@@ -199,8 +213,8 @@ class MultiDemod:
             best = next((d for d in self.demods if fits(d)), None)
             if best is not None:
                 self.picked = best
-                start = (best.run_from + best.symlen) / FS
-                self.last_t = max(self.last_t, start)   # nothing from before its even run
+                start = (best.run_from + best.winlen) / FS
+                self.last_t = max(self.last_t, start)   # nothing from before its run
         out = []
         if self.picked is not None:
             w = self.waiting[self.picked.baud]

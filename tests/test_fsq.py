@@ -168,10 +168,69 @@ def test_all_speeds_at_once_picks_the_right_one():
         assert {c["baud"] for c in chars} == {baud}, (baud, {c["baud"] for c in chars})
 
 
+def _perfect(baud, snr, count):
+    """How many of `count` short messages come out whole, call and all, from every-speed receive."""
+    good = 0
+    for seed in range(count):
+        call = ("w7xyz", "k5abc", "ve3zz", "kd8abc")[seed % 4]
+        msg = fsqenc.message(call, "w1aw cold here tonight")
+        got = _text(_decode_all(_noisy(fsqenc.synth(msg, baud), snr, seed=100 + seed)))
+        good += msg.strip(" \n\b") in got
+    return good
+
+
+def test_fast_speeds_read_whole_messages_like_fldigi():
+    """6 baud used to misread letters and lose the start of calls ("w7xyz" -> "xyz"):
+    its spectra were too short, and one bad symbol threw away what came before it."""
+    assert _perfect("6", -10, 12) >= 10           # (6 before)
+    assert _perfect("4.5", -12, 12) >= 11
+
+
+def test_one_misread_symbol_does_not_cost_the_start_of_a_message():
+    d = fsqdec.Demod("6")
+    step = d.symlen
+    d.t, spot = 0, 0
+
+    def heard(gap):
+        """A symbol `gap` symbol lengths after the last one, as _look sees it."""
+        nonlocal spot
+        d.t += int(gap * step)
+        spot = (spot + 5) % fsqenc.NTONES
+        k = 40 + round(spot * fsqenc.SPACING / d.bin_hz)
+        d.run_hz, d.run_n = (d.lo + k) * d.bin_hz, fsqdec.HITS - 1
+        band = np.full(fsqdec.NFFT // 2 + 1, 1.0)
+        band[d.lo + k] = 1e6
+        d.recent = []
+        real, np.fft.rfft = np.fft.rfft, lambda x, n: np.sqrt(band)
+        try:
+            d._look(np.zeros(d.winlen))
+        finally:
+            np.fft.rfft = real
+
+    heard(1)                                      # first tone: nothing to step from
+    heard(1)
+    start = d.run_from
+    for gap in (1, 1, 1, 2, 1, 1):                # one symbol missed on the way
+        heard(gap)
+    assert d.run_from == start
+    for gap in (0.3, 0.6, 1.7, 0.4, 2.3, 0.5, 0.4):   # noise: off the beat again and again
+        heard(gap)
+    assert d.run_from > start
+
+
+def test_snr_estimate_is_close_at_the_fast_speeds():
+    for baud in ("4.5", "6"):
+        chars = _decode(_noisy(fsqenc.synth(MSG, baud), -5, seed=2), baud)
+        est = np.median([c["snr"] for c in chars if c["snr"] is not None])
+        assert abs(est + 5) <= 1.5, (baud, est)
+
+
 def test_all_speeds_back_to_back_messages_at_different_speeds():
     x = np.concatenate([_noisy(fsqenc.synth(MSG, "6"), -5, seed=1), _noisy(fsqenc.synth(MSG, "1.5"), -5, seed=2)])
     chars = _decode_all(x)
-    assert _errors(MSG + MSG, _text(chars)) < 0.03, _text(chars)
+    # both complete (a stray character after a message's end mark does no harm)
+    assert _text(chars).count(MSG.strip()) == 2, _text(chars)
+    assert len(_text(chars)) <= 2 * len(MSG) + 4, _text(chars)
     bauds = [c["baud"] for c in chars]
     assert bauds[0] == "6" and bauds[-1] == "1.5" and bauds == sorted(bauds, key=lambda b: b != "6"), bauds
 
