@@ -3,6 +3,6 @@
 Created by Justin Stapleton, KR1TTR, with Claude Code (Claude Opus 5.5).
 """
 
-__version__ = "1.2.1~ex2"   # ProcyonEX test build; "~" sorts below 1.2.1 (and above 1.2.0)
-RELEASE_DATE = "2026-12-30"
+__version__ = "1.2.1~ex3"   # ProcyonEX test build; "~" sorts below 1.2.1 (and above 1.2.0)
+RELEASE_DATE = "2026-12-31"
 AUTHORS = "Justin Stapleton, KR1TTR, with Claude Code (Claude Opus 5.5)"

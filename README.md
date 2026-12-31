@@ -358,6 +358,10 @@ across automatically on first start.)
 
 Next version (in testing):
 
+- **PSK31, listen only:** pick *PSK31* in the mode menu. Procyon reads every
+  PSK31 signal in the passband at once: each has its callsign over the
+  waterfall and a line in *On the band*, and the one you pick shows as chat
+  bubbles, one per turn. Procyon's own receiver, no other program needed.
 - **FSQ, listen only:** its own screen in the mode menu.
 - **FSQ at 6 baud reads weak signals better**, and calls no longer lose their
   first letters.

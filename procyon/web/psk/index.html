@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Procyon PSK31</title>
+<link rel="icon" href="/static/js8/icon.svg">
+<link rel="stylesheet" href="/static/palettes.css?v=2">
+<link rel="stylesheet" href="/static/js8/chat.css?v=25">
+<link rel="stylesheet" href="psk.css?v=1">
+</head>
+<body>
+
+<!-- PSK31 screen (ProcyonEX, listen only). It sits in a frame in Procyon's page,
+     under Procyon's own header (band, mode). -->
+<div class="note" id="note" hidden></div>
+
+<section class="card p-wf">
+  <div class="card-head">
+    <h2>Waterfall</h2>
+    <span class="hint">Click a caterpillar to read it</span>
+    <span class="tag" title="Procyon only receives PSK31 for now">listen only</span>
+    <span class="chip" id="statusChip"><span class="led"></span><span id="statusText">Starting…</span></span>
+  </div>
+  <div class="flags" id="flags"></div>
+  <div class="wfbox" id="wfBox">
+    <canvas id="wf"></canvas>
+    <div class="sel" id="sel" hidden></div>
+    <div class="scale" id="scale"></div>
+  </div>
+</section>
+
+<main class="p-main">
+  <section class="card">
+    <div class="card-head"><h2>On the band <span class="count" id="count">0</span></h2>
+      <span class="seg" id="seg"><button class="on" data-f="all">Everyone</button><button data-f="cq">Calling CQ</button></span></div>
+    <div class="rows" id="rows"><div class="empty" id="rowsEmpty"></div></div>
+  </section>
+
+  <section class="card">
+    <div class="who" id="who" hidden>
+      <h2 id="wCall"></h2>
+      <div class="meta"><span id="wMeta"></span> <a id="wQrz" target="_blank" rel="noopener" hidden>QRZ ↗</a></div>
+      <canvas class="zoom" id="zoom" width="150" height="48" title="This signal, close up"></canvas>
+    </div>
+    <div class="talk" id="talk"><div class="empty" id="talkEmpty">Pick a signal on the waterfall or in the list to read it here.</div></div>
+  </section>
+</main>
+
+<script src="/static/wfschemes.js?v=1"></script>
+<script src="app.js?v=1"></script>
+</body>
+</html>

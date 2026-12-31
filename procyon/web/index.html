@@ -35,6 +35,7 @@
       <button type="button" data-mode="FT4" title="FT4: faster 7.5-second cycles, about 3 dB less sensitive - popular in contests">FT4</button>
       <button type="button" data-mode="JS8" title="JS8: keyboard chat - EXPERIMENTAL (the demo band keeps a pretend band)">JS8</button>
       <button type="button" data-mode="FSQ" title="FSQ: keyboard chat on a fixed calling frequency - EXPERIMENTAL, listen only (not on the demo band)">FSQ</button>
+      <button type="button" data-mode="PSK31" title="PSK31: keyboard chat, every signal in the passband at once - EXPERIMENTAL, listen only (not on the demo band)">PSK31</button>
     </div>
   </div>
 
@@ -258,6 +259,10 @@
 <!-- FSQ (experimental, ProcyonEX, listen only): its own screen, the same way -->
 <section class="js8-view" id="fsqView" hidden>
   <iframe id="fsqFrame" title="FSQ"></iframe>
+</section>
+<!-- PSK31 (experimental, ProcyonEX, listen only): the same way -->
+<section class="js8-view" id="pskView" hidden>
+  <iframe id="pskFrame" title="PSK31"></iframe>
 </section>
 
 <div class="toasts" id="toasts"></div>

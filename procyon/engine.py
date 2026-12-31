@@ -34,6 +34,7 @@ from .js8 import tx as js8tx
 from .js8.auto import AutoReply as Js8Auto, IDLE_SEC as JS8_IDLE_SEC, base as js8auto_base, is_call as js8auto_is_call
 from .fsq.rx import FsqRx
 from .fsq import bands as fsq_bands
+from .psk import rx as psk_rx
 from .rig import Rig
 
 log = logging.getLogger("procyon")
@@ -204,6 +205,13 @@ class Engine:
         # Like JS8 it pauses FT8/FT4 decoding and blocks transmitting. Only one
         # of JS8 and FSQ runs at a time.
         self.fsq = None
+        # PSK31 (ProcyonEX, listen only): a PskRx while PSK31 is picked, else None; the same rules.
+        self.psk = None
+
+    @property
+    def other_mode(self):
+        """The mode listening in place of FT8/FT4, or None."""
+        return "JS8" if self.js8 is not None else "FSQ" if self.fsq is not None else "PSK31" if self.psk is not None else None
 
     # ------------------------------------------------------------ plumbing
 
@@ -322,6 +330,7 @@ class Engine:
             "clock": self._clock_status(),
             "js8": self.js8 is not None,
             "fsq": self.fsq is not None,
+            "psk": self.psk is not None,
             "cty": {"version": self.cty.version, "found": bool(self.cty.path),
                     "source": self._cty_source(), "updating": self.cty_updating},
         }
@@ -540,8 +549,8 @@ class Engine:
             p = int(now // m.PERIOD)
             pos = now - p * m.PERIOD
             try:
-                if self.js8 is not None or self.fsq is not None:
-                    self.last_decoded = p   # FT8/FT4 decoding pauses while JS8 or FSQ listens
+                if self.other_mode:
+                    self.last_decoded = p   # FT8/FT4 decoding pauses while JS8, FSQ or PSK31 listens
                     if self.qso.tx_enabled:   # FT8/FT4 can't transmit meanwhile
                         self.qso.tx_enabled = False
                 elif pos >= m.DECODE_AT and self.last_decoded < p and self.t0 is not None:
@@ -549,7 +558,7 @@ class Engine:
                     if p not in self.tx_periods:
                         asyncio.create_task(self._decode(p))
                 q = self.qso
-                if (q.tx_enabled and self.js8 is None and self.fsq is None and p % 2 == q.parity and p not in self.tx_periods
+                if (q.tx_enabled and not self.other_mode and p % 2 == q.parity and p not in self.tx_periods
                         and self.tx_task is None and self.tune_task is None):
                     if self.decoding and pos < 1.0:
                         continue  # let the previous period's decode finish first
@@ -1302,6 +1311,8 @@ class Engine:
             await self.js8.stop()
         if self.fsq is not None:
             await self.fsq.stop()
+        if self.psk is not None:
+            await self.psk.stop()
         busy = [t for t in (self.tune_task, self.tx_task) if t]
         if busy:
             await asyncio.wait(busy, timeout=3)   # their own cleanup unkeys the radio
@@ -1320,11 +1331,11 @@ class Engine:
             if self.tune_task:
                 self.tune_task.cancel()
             return
-        if self.tune_task or self.tx_task or self.s["demo"] or self.js8 is not None or self.fsq is not None:
+        if self.tune_task or self.tx_task or self.s["demo"] or self.other_mode:
             if self.s["demo"]:
                 self.toast("Tune is not available in demo mode", "warn")
-            elif self.js8 is not None or self.fsq is not None:
-                self.toast(f"Tune is off while {'JS8' if self.js8 is not None else 'FSQ'} is picked - pick FT8 or FT4 to tune", "warn")
+            elif self.other_mode:
+                self.toast(f"Tune is off while {self.other_mode} is picked - pick FT8 or FT4 to tune", "warn")
             return
 
         async def run():
@@ -1477,6 +1488,10 @@ class Engine:
             fsq = self._fsq_dials()
             if band[0] in fsq:
                 return fsq[band[0]]
+        if self.psk is not None:
+            psk = psk_rx.dials(self._region())
+            if band[0] in psk:
+                return psk[band[0]]
         return band[4] if self.m is ft4 and band[4] else band[3]
 
     async def _new_band(self, band: str):
@@ -1500,6 +1515,8 @@ class Engine:
             self.js8.new_band()
         if self.fsq is not None:
             await self.fsq.new_band()
+        if self.psk is not None:
+            await self.psk.new_band()
         log.info("band changed %s -> %s: transmit off, QSO cleared", old or "?", band or "?")
         if busy:
             self.toast(f"Band changed to {band or 'outside the ham bands'}: transmit off, QSO cleared", "warn")
@@ -1568,7 +1585,8 @@ class Engine:
         band nothing changes - the chat screen keeps its own pretend band."""
         if self.js8 is not None or self.s["demo"]:
             return
-        await self._fsq_off()            # one of JS8 and FSQ at a time
+        await self._fsq_off()            # one of these modes at a time
+        await self._psk_off()
         await self.halt()
         busy = [t for t in (self.tx_task, self.tune_task) if t]
         if busy:
@@ -1612,11 +1630,14 @@ class Engine:
             return np.zeros(0, np.int16), total
         return self.ring[np.arange(i, total) % len(self.ring)], total
 
+    def _region(self):
+        """Your IARU region, from your callsign (None when cty.dat doesn't know it)."""
+        return fsq_bands.region(self.cty.lookup(self.s["mycall"]) if self.s["mycall"] else None)
+
     def _fsq_dials(self):
         """band -> FSQ dial frequency for your IARU region (from your callsign;
         none when cty.dat doesn't know it)."""
-        reg = fsq_bands.region(self.cty.lookup(self.s["mycall"]) if self.s["mycall"] else None)
-        return fsq_bands.dials(reg)
+        return fsq_bands.dials(self._region())
 
     async def _fsq_on(self):
         """FSQ picked (listen only): FT8/FT4 transmitting stops and decoding
@@ -1628,7 +1649,8 @@ class Engine:
         if self.s["demo"]:
             await self.broadcast({"type": "fsq", "m": {"type": "hello", "demo": True}})
             return
-        await self._js8_off()            # one of JS8 and FSQ at a time
+        await self._js8_off()            # one of these modes at a time
+        await self._psk_off()
         await self.halt()
         busy = [t for t in (self.tx_task, self.tune_task) if t]
         if busy:
@@ -1655,6 +1677,43 @@ class Engine:
         self._to_mode_dial()
         self.save()
         log.info("FSQ off")
+
+    async def _psk_on(self):
+        """PSK31 picked (listen only): FT8/FT4 transmitting stops and decoding
+        pauses, and the radio moves to the band's PSK31 frequency. Not on the
+        demo band."""
+        if self.psk is not None:
+            return
+        if self.s["demo"]:
+            await self.broadcast({"type": "psk", "m": {"type": "hello", "demo": True}})
+            return
+        await self._js8_off()            # one of these modes at a time
+        await self._fsq_off()
+        await self.halt()
+        busy = [t for t in (self.tx_task, self.tune_task) if t]
+        if busy:
+            await asyncio.wait(busy, timeout=3)
+        self.psk = psk_rx.PskRx(self._audio_since, lambda: self.total,
+                                lambda: (self.s["audio_in"], self.audio_error), self.broadcast,
+                                info=lambda call: self._station_info(call, ""),
+                                known=lambda call: self.cty.lookup(call) is not None or not self.cty.path,
+                                dial=lambda: self.dial)
+        self.psk.me = self._js8_me()
+        self._to_mode_dial()
+        self.psk.start()
+        log.info("PSK31 on, dial %d", self.s["dial_hz"])
+        await self.broadcast(self.psk.welcome())
+
+    async def _psk_off(self):
+        """Back to FT8/FT4 (or over to another mode)."""
+        if self.psk is None:
+            return
+        rx, self.psk = self.psk, None
+        await rx.stop()
+        self.last_decoded = int(self.band_time() // self.m.PERIOD)   # don't decode a half-heard cycle
+        self._to_mode_dial()
+        self.save()
+        log.info("PSK31 off")
 
     def _js8_me(self):
         """For the chat screen: your call, grid and name (Settings → Station)."""
@@ -2254,6 +2313,8 @@ class Engine:
                     await self._js8_off()   # the chat screen goes back to its pretend band
                 if self.s["demo"] and self.fsq is not None:
                     await self._fsq_off()   # FSQ listens to the radio only
+                if self.s["demo"]:
+                    await self._psk_off()   # so does PSK31
             if local:   # only the computer running Procyon may change remote access and logbook keys
                 self._remote_settings(m["settings"])
                 self._logbook_settings(m["settings"])
@@ -2308,10 +2369,13 @@ class Engine:
             if self.fsq is not None:
                 self.fsq.me = self._js8_me()
                 await self.broadcast({"type": "fsq", "m": self.fsq.hello()})
+            if self.psk is not None:
+                self.psk.me = self._js8_me()
+                await self.broadcast({"type": "psk", "m": self.psk.hello()})
         elif t in ("cq", "reply", "tx_enable") and self.js8 is not None and (t != "tx_enable" or m.get("on")):
             self.toast("JS8 is picked - send from the JS8 chat screen, or pick FT8 or FT4", "warn")
-        elif t in ("cq", "reply", "tx_enable") and self.fsq is not None and (t != "tx_enable" or m.get("on")):
-            self.toast("FSQ is picked (listen only) - pick FT8 or FT4 to transmit", "warn")
+        elif t in ("cq", "reply", "tx_enable") and self.other_mode and (t != "tx_enable" or m.get("on")):
+            self.toast(f"{self.other_mode} is picked (listen only) - pick FT8 or FT4 to transmit", "warn")
         elif t == "reply":
             d = m["decode"]
             d["p"] = ft8.parse(d["msg"], self.s["mycall"])
@@ -2414,6 +2478,13 @@ class Engine:
                 await self._fsq_on()
             else:
                 await self._fsq_off()
+        elif t == "psk":
+            if m.get("on"):
+                if self.psk is not None:
+                    return self.psk.welcome()   # a PSK31 screen (re)opened: catch it up
+                await self._psk_on()
+            else:
+                await self._psk_off()
         elif t == "fsq_squelch":
             v = m.get("db")
             try:

@@ -76,6 +76,7 @@ function connect() {
     else if (m.type === "toast") toast(m.text, m.kind);
     else if (m.type === "js8") toJs8Frame(m);
     else if (m.type === "fsq") toFsqFrame(m);
+    else if (m.type === "psk") toPskFrame(m);
     else if (m.type === "devices") { fillDevices(m); fillRadioLists(m); }
     else if (m.type === "wsjtx_import") applyImport(m);
     else if (m.type === "detect_radio") onDetected(m);
@@ -517,7 +518,13 @@ function onState(m) {
       const f = $("#fsqFrame"); f.src = f.src;      // demo band on/off: the FSQ screen starts over
       if (!st.demo) askFsq(true);
     } else if (!st.demo && fsqAsked === null && !!m.fsq !== fsqOn) showFsq(!!m.fsq, false);
+    if (pskAsked !== null && pskAsked === !!m.psk) pskAsked = null;
+    if (pskDemo !== null && pskDemo !== !!st.demo && pskOn) {
+      const f = $("#pskFrame"); f.src = f.src;      // demo band on/off: the PSK31 screen starts over
+      if (!st.demo) askPsk(true);
+    } else if (!st.demo && pskAsked === null && !!m.psk !== pskOn) showPsk(!!m.psk, false);
   }
+  pskDemo = !!st.demo;
   fsqDemo = !!st.demo;
   js8Demo = !!st.demo;
   if (first) {                   // JS8 screen open last time on this device?
@@ -526,6 +533,8 @@ function onState(m) {
     if (on) showJs8(true);
     try { on = localStorage.getItem("procyon.fsqView") === "1"; } catch { /* not stored */ }
     if (on && !js8On) showFsq(true);
+    try { on = localStorage.getItem("procyon.pskView") === "1"; } catch { /* not stored */ }
+    if (on && !js8On && !fsqOn) showPsk(true);
   }
   applySpelling(m.home.us_spelling);
   if (first || st.team_badges !== shownBadges || useMiles() !== shownMiles) renderDecodes();
@@ -533,6 +542,7 @@ function onState(m) {
   shownMiles = useMiles();
   toJs8Page();
   toFsqPage();
+  toPskPage();
 }
 
 function renderBandMenu() {
@@ -650,7 +660,8 @@ function askJs8(on) {
   send({ type: "js8", on });
 }
 function showJs8(on, tell = true) {
-  if (on && fsqOn) showFsq(false, tell);   // one of JS8 and FSQ at a time
+  if (on && fsqOn) showFsq(false, tell);   // one of these modes at a time
+  if (on && pskOn) showPsk(false, tell);
   js8On = on;
   if (tell && S && !S.settings.demo) askJs8(on);
   document.body.classList.toggle("js8", on);
@@ -699,6 +710,7 @@ function askFsq(on) {
 }
 function showFsq(on, tell = true) {
   if (on && js8On) showJs8(false, tell);
+  if (on && pskOn) showPsk(false, tell);
   fsqOn = on;
   if (tell && S && !S.settings.demo) askFsq(on);
   document.body.classList.toggle("fsq", on);
@@ -708,9 +720,51 @@ function showFsq(on, tell = true) {
   try { localStorage.setItem("procyon.fsqView", on ? "1" : ""); } catch { /* not stored */ }
   showModeButtons(on ? "FSQ" : js8On ? "JS8" : T().mode);
 }
+// PSK31 (listen only, ProcyonEX): the same arrangement once more.
+let pskOn = false, pskAsked = null, pskDemo = null, pskPageSent = "";
+function toPskFrame(m) {
+  const w = $("#pskFrame").contentWindow;
+  if (w && pskOn) w.postMessage({ procyonPsk: m.m, history: m.history }, location.origin);
+}
+window.addEventListener("message", (e) => {    // the PSK31 screen -> the engine
+  if (e.origin !== location.origin || e.source !== $("#pskFrame").contentWindow) return;
+  const c = (e.data || {}).procyonPskCmd;
+  if (!c || !S || c.type !== "ready") return;
+  pskPageSent = ""; toPskPage();
+  if (pskOn) send({ type: "psk", on: true });   // catch it up (or hear "demo band")
+});
+function toPskPage() {          // what the PSK31 screen shows from this page: dial, km or miles, demo band
+  const w = $("#pskFrame").contentWindow;
+  if (!w || !pskOn || !S) return;
+  const info = { dial: S.dial, miles: useMiles(), demo: !!S.settings.demo }, k = JSON.stringify(info);
+  if (k === pskPageSent) return;
+  pskPageSent = k;
+  w.postMessage({ procyonPskPage: info }, location.origin);
+}
+function askPsk(on) {
+  if (!S || pskAsked === on) return;
+  pskAsked = on;
+  send({ type: "psk", on });
+}
+function showPsk(on, tell = true) {
+  if (on && js8On) showJs8(false, tell);
+  if (on && fsqOn) showFsq(false, tell);
+  pskOn = on;
+  if (tell && S && !S.settings.demo) askPsk(on);
+  document.body.classList.toggle("psk", on);
+  $("#pskView").hidden = !on;
+  const f = $("#pskFrame");
+  if (on && !f.src) f.src = `/static/psk/index.html`;
+  try { localStorage.setItem("procyon.pskView", on ? "1" : ""); } catch { /* not stored */ }
+  showModeButtons(on ? "PSK31" : T().mode);
+}
+// The modes with a screen of their own, by their name in the mode menu.
+const OWN_SCREEN = { JS8: showJs8, FSQ: showFsq, PSK31: showPsk };
+const modeShown = () => js8On ? "JS8" : fsqOn ? "FSQ" : pskOn ? "PSK31" : T().mode;
 function showModeButtons(mode) {
   if (js8On && !modePending) mode = "JS8";
   if (fsqOn && !modePending) mode = "FSQ";
+  if (pskOn && !modePending) mode = "PSK31";
   $("#modeName").textContent = mode;
   [...$("#modeMenu").children].forEach((b) => b.classList.toggle("on", b.dataset.mode === mode));
 }
@@ -726,17 +780,17 @@ $("#modeMenu").addEventListener("click", (e) => {
   $("#modeMenu").hidden = true;
   if (!b || !S || modePending) return;   // one switch at a time
   const want = b.dataset.mode;
-  if (want === "JS8" ? js8On : want === "FSQ" ? fsqOn : (!js8On && !fsqOn && want === T().mode)) return;
+  const now = modeShown();
+  if (want === now) return;
   const q = S.qso, busy = q.tx_enabled || S.tx || (q.dxcall && !q.logged);
-  if (want !== "JS8" && js8On && want === T().mode && !S.tx) return showJs8(false);   // back to the FT8/FT4 screen
-  if (want === "FSQ" && js8On && !S.tx) return showFsq(true);                         // JS8 -> FSQ, nothing being sent
-  if (want !== "FSQ" && fsqOn && !S.tx) return want === "JS8" ? pickMode("JS8") : (showFsq(false), want !== T().mode && switchMode(want));
+  // From JS8, FSQ or PSK31, with nothing being sent, there's nothing to ask about.
+  if (OWN_SCREEN[now] && !S.tx && (OWN_SCREEN[want] || want === T().mode || now !== "JS8")) return pickMode(want);
   if (!busy) return pickMode(want);
   // Our own dialog, not window.confirm: the browser's pop-up can open behind a
   // full-screen page, which then looks frozen.
   $("#modeTitle").textContent = `Switch to ${want}?`;
   $("#modeText").textContent = js8On && S.tx ? "The JS8 message being sent stops."
-    : want === "JS8" || want === "FSQ" ? "FT8/FT4 transmitting stops."
+    : OWN_SCREEN[want] ? "FT8/FT4 transmitting stops."
     : "Transmitting stops" + (q.dxcall && !q.logged ? ` and the QSO with ${q.dxcall} ends (not logged).` : ".");
   $("#modeConfirm").textContent = `Switch to ${want}`;
   $("#modeDlg").returnValue = "";   // Esc must never count as "Switch"
@@ -747,12 +801,13 @@ $("#modeDlg").addEventListener("close", () => {
   if ($("#modeDlg").returnValue === "switch" && !modePending) pickMode($("#modeDlg").dataset.mode);
 });
 function pickMode(mode) {
-  if (mode === "JS8" || mode === "FSQ") {   // stop FT8/FT4 transmitting, then show that screen
+  if (OWN_SCREEN[mode]) {   // stop FT8/FT4 transmitting, then show that screen
     if (S.qso.tx_enabled || S.tx) send({ type: "halt" });
-    return mode === "JS8" ? showJs8(true) : showFsq(true);
+    return OWN_SCREEN[mode](true);
   }
   if (js8On) showJs8(false);
   if (fsqOn) showFsq(false);
+  if (pskOn) showPsk(false);
   if (mode !== T().mode) switchMode(mode);
 }
 function switchMode(mode) {
