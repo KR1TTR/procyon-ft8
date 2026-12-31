@@ -385,7 +385,7 @@ function tick() {
   fill.style.width = `${pos / P * 100}%`;
   fill.classList.toggle("tx", !!(S && S.tx) || isTx);
   $("#cycleLabel").textContent = `RX ${slotName(p % 2)} ${Math.floor(P - pos)}s`;
-  $("#onAirSecs").textContent = S && S.tx && S.tx.js8   // JS8: its own slot length
+  $("#onAirSecs").textContent = S && S.tx && (S.tx.js8 || S.tx.psk)   // no 15 s cycle: count down to its own end
     ? `${Math.max(0, Math.ceil(S.tx.end - Date.now() / 1000))}s` : `${Math.floor(P - pos)}s`;
   if (S && S.tx) {
     const t = S.tx;
@@ -720,7 +720,7 @@ function showFsq(on, tell = true) {
   try { localStorage.setItem("procyon.fsqView", on ? "1" : ""); } catch { /* not stored */ }
   showModeButtons(on ? "FSQ" : js8On ? "JS8" : T().mode);
 }
-// PSK31 (listen only, ProcyonEX): the same arrangement once more.
+// PSK31 (ProcyonEX): the same arrangement once more.
 let pskOn = false, pskAsked = null, pskDemo = null, pskPageSent = "";
 function toPskFrame(m) {
   const w = $("#pskFrame").contentWindow;
@@ -729,14 +729,25 @@ function toPskFrame(m) {
 window.addEventListener("message", (e) => {    // the PSK31 screen -> the engine
   if (e.origin !== location.origin || e.source !== $("#pskFrame").contentWindow) return;
   const c = (e.data || {}).procyonPskCmd;
-  if (!c || !S || c.type !== "ready") return;
+  if (!c || !S) return;
+  // Send / Halt there (only ever on the user's click, Enter or Esc)
+  if (c.type === "tx") send({ type: "psk_tx", id: c.id, text: c.text, hz: c.hz });
+  else if (c.type === "txstop") send({ type: "halt" });
+  else if (c.type === "drive") {     // its drive slider = this page's TX audio drive
+    const v = Math.max(0, Math.min(100, Math.round(+c.v || 0)));
+    send({ type: "tx_level", v });
+    S.settings.tx_level = v;           // the engine doesn't send a full update for this
+    $("#txLevel").value = v; $("#txLevelOut").textContent = `${v}%`;
+    toPskPage();
+  }
+  if (c.type !== "ready") return;
   pskPageSent = ""; toPskPage();
   if (pskOn) send({ type: "psk", on: true });   // catch it up (or hear "demo band")
 });
-function toPskPage() {          // what the PSK31 screen shows from this page: dial, km or miles, demo band
+function toPskPage() {          // what the PSK31 screen shows from this page: dial, km or miles, demo band, TX drive
   const w = $("#pskFrame").contentWindow;
   if (!w || !pskOn || !S) return;
-  const info = { dial: S.dial, miles: useMiles(), demo: !!S.settings.demo }, k = JSON.stringify(info);
+  const info = { dial: S.dial, miles: useMiles(), demo: !!S.settings.demo, drive: S.settings.tx_level }, k = JSON.stringify(info);
   if (k === pskPageSent) return;
   pskPageSent = k;
   w.postMessage({ procyonPskPage: info }, location.origin);

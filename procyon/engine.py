@@ -34,7 +34,7 @@ from .js8 import tx as js8tx
 from .js8.auto import AutoReply as Js8Auto, IDLE_SEC as JS8_IDLE_SEC, base as js8auto_base, is_call as js8auto_is_call
 from .fsq.rx import FsqRx
 from .fsq import bands as fsq_bands
-from .psk import rx as psk_rx
+from .psk import rx as psk_rx, tx as psk_tx
 from .rig import Rig
 
 log = logging.getLogger("procyon")
@@ -205,8 +205,10 @@ class Engine:
         # Like JS8 it pauses FT8/FT4 decoding and blocks transmitting. Only one
         # of JS8 and FSQ runs at a time.
         self.fsq = None
-        # PSK31 (ProcyonEX, listen only): a PskRx while PSK31 is picked, else None; the same rules.
+        # PSK31 (ProcyonEX): a PskRx while PSK31 is picked, else None; the same rules.
+        # psktx sends what the user types (only on Send), through _play.
         self.psk = None
+        self.psktx = None
 
     @property
     def other_mode(self):
@@ -1300,6 +1302,8 @@ class Engine:
         self._halt.set()
         if self.js8tx is not None:
             self.js8tx.stop()            # drop queued JS8 messages; _halt cuts the one playing
+        if self.psktx is not None:
+            self.psktx.stop()
         if self.tune_task:
             self.tune_task.cancel()
 
@@ -1679,7 +1683,7 @@ class Engine:
         log.info("FSQ off")
 
     async def _psk_on(self):
-        """PSK31 picked (listen only): FT8/FT4 transmitting stops and decoding
+        """PSK31 picked: FT8/FT4 transmitting stops and decoding
         pauses, and the radio moves to the band's PSK31 frequency. Not on the
         demo band."""
         if self.psk is not None:
@@ -1699,6 +1703,9 @@ class Engine:
                                 known=lambda call: self.cty.lookup(call) is not None or not self.cty.path,
                                 dial=lambda: self.dial)
         self.psk.me = self._js8_me()
+        self.psk.tx = self._js8_tx_note()
+        self.psktx = psk_tx.PskTx(self._play, self._halt, self._psk_started, self._psk_finished)
+        self.psk.keyed = lambda: self.psktx is not None and self.psktx.keyed
         self._to_mode_dial()
         self.psk.start()
         log.info("PSK31 on, dial %d", self.s["dial_hz"])
@@ -1708,12 +1715,71 @@ class Engine:
         """Back to FT8/FT4 (or over to another mode)."""
         if self.psk is None:
             return
+        await self.halt()
+        if self.psktx is not None and self.psktx.task:
+            await asyncio.wait([self.psktx.task], timeout=3)   # its _play unkeys the radio
+        self.psktx = None
         rx, self.psk = self.psk, None
         await rx.stop()
         self.last_decoded = int(self.band_time() // self.m.PERIOD)   # don't decode a half-heard cycle
         self._to_mode_dial()
         self.save()
         log.info("PSK31 off")
+
+    async def _psk_report(self, obj):
+        await self.broadcast({"type": "psk", "m": obj})
+
+    async def _psk_send(self, m):
+        """Send pressed on the PSK31 screen: queue the message."""
+        rid = m.get("id")
+
+        async def refuse(why):
+            await self._psk_report({"type": "txdone", "id": rid, "error": why})
+        if self.psk is None or self.psktx is None:
+            return await refuse("PSK31 isn't on")
+        if self.s["demo"]:
+            return await refuse("the demo band doesn't transmit")
+        if not self.s["mycall"]:
+            return await refuse("set your callsign in Settings first")
+        text = psk_tx.sendable(m.get("text", ""))
+        if not text:
+            return await refuse("there's nothing to send")
+        sec = psk_tx.seconds(text)
+        if sec > psk_tx.MAX_SEC:
+            return await refuse(f"that would take {sec / 60:.0f} minutes on the air - {psk_tx.MAX_SEC // 60} is the most, so send it in parts")
+        try:
+            hz = float(m.get("hz"))
+        except (TypeError, ValueError):
+            return await refuse("no frequency picked")
+        if not psk_tx.TX_LOW <= hz <= psk_tx.TX_HIGH:
+            return await refuse(f"{hz:.0f} Hz is too close to the edge of the radio's audio ({psk_tx.TX_LOW}-{psk_tx.TX_HIGH} Hz)")
+        task = self.psktx.submit({"id": rid, "text": text, "hz": hz})
+        if self.tx_task is not task:
+            self.tx_task = task          # shutdown / band change / no-tab guards wait for it
+
+            def done(t):
+                if self.tx_task is t:
+                    self.tx_task = None
+            task.add_done_callback(done)
+
+    async def _psk_started(self, req, start, end):
+        req["line"], req["piece"] = await self.psk.say(req["text"], req["hz"])
+        await self._psk_report({"type": "txstart", "id": req["id"], "line": req["line"].id, "bubble": req["piece"].n,
+                                "hz": round(req["hz"]), "wait": int((start - time.time()) * 1000), "ms": int((end - start) * 1000)})
+        self.tx_info = {"msg": req["text"], "freq": round(req["hz"]), "start": start, "end": end, "psk": True}
+        await self.push_state()
+
+    async def _psk_finished(self, req, error, stopped):
+        if "piece" in req:
+            self.tx_info = None
+            if self.psk is not None:
+                text = "" if error else req["text"]
+                if stopped and not error:
+                    text = psk_tx.sent_part(text, req["end"] - req["start"])
+                await self.psk.said(req["line"], req["piece"], text)
+            await self.push_state()
+        await self._psk_report({"type": "txdone", "id": req["id"], "error": error, "stopped": stopped and not error,
+                                "bubble": req["piece"].n if "piece" in req else None})
 
     def _js8_me(self):
         """For the chat screen: your call, grid and name (Settings → Station)."""
@@ -2370,10 +2436,16 @@ class Engine:
                 self.fsq.me = self._js8_me()
                 await self.broadcast({"type": "fsq", "m": self.fsq.hello()})
             if self.psk is not None:
+                if self.psktx is not None and self.psktx.task and any(
+                        old[k] != self.s[k] for k in ("audio_out", "ptt", "mycall", "rig_enabled")):
+                    await self.halt()             # never keep sending through changed settings
+                self.psk.tx = self._js8_tx_note()
                 self.psk.me = self._js8_me()
                 await self.broadcast({"type": "psk", "m": self.psk.hello()})
         elif t in ("cq", "reply", "tx_enable") and self.js8 is not None and (t != "tx_enable" or m.get("on")):
             self.toast("JS8 is picked - send from the JS8 chat screen, or pick FT8 or FT4", "warn")
+        elif t in ("cq", "reply", "tx_enable") and self.psk is not None and (t != "tx_enable" or m.get("on")):
+            self.toast("PSK31 is picked - send from the PSK31 screen, or pick FT8 or FT4", "warn")
         elif t in ("cq", "reply", "tx_enable") and self.other_mode and (t != "tx_enable" or m.get("on")):
             self.toast(f"{self.other_mode} is picked (listen only) - pick FT8 or FT4 to transmit", "warn")
         elif t == "reply":
@@ -2485,6 +2557,9 @@ class Engine:
                 await self._psk_on()
             else:
                 await self._psk_off()
+        elif t == "psk_tx":
+            await self._psk_send(m)
+            return None
         elif t == "fsq_squelch":
             v = m.get("db")
             try:

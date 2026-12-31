@@ -89,4 +89,20 @@ body { height: 100vh; min-height: 560px; }
   .row { grid-template-columns: 34px 78px minmax(0, 1fr) 30px; }
   .row .hz, .zoom { display: none; }
   .wfbox canvas { height: 120px; }
+  .send-row { flex-wrap: wrap; }
+  .send-row .meter { flex: 1 0 100%; }
+  .send-row .drive { flex: 1 0 100%; }
+  .send-row .drive input, #sendBtn { flex: 1; }
 }
+
+/* ------------------------------------------------------------- sending */
+.bub.mine { align-self: flex-end; border-radius: 16px 16px 4px 16px; border-color: color-mix(in srgb, var(--rx) 45%, transparent);
+  background: color-mix(in srgb, var(--rx) 14%, var(--surface2)); }
+.bub.mine.live { border-color: var(--tx); }
+.bub.mine.live p::after { display: none; }
+.bub p .to-go { opacity: .45; }
+.sel.spot { border-color: var(--tx); background: color-mix(in srgb, var(--tx) 10%, transparent); }
+.compose textarea { text-transform: none; }
+.meter .warn { color: var(--me); }
+.meter .bad { color: var(--tx); }
+#sendBtn:disabled { opacity: .45; cursor: not-allowed; }

@@ -1,4 +1,4 @@
-"""PSK31 receive inside Procyon - LISTEN ONLY (ProcyonEX).
+"""PSK31 receive inside Procyon (ProcyonEX).
 
 A few times a second this takes the radio audio that came in since last time
 (from the engine's recording), runs it through the PSK31 receiver, and sorts
@@ -10,7 +10,8 @@ the characters into lines and bubbles for the PSK31 screen:
 A fade of a few seconds loses the signal, and it comes back as a new one; the
 text goes on in the same bubble unless it reads like the other station's turn.
 
-It never plays audio and never keys the radio.
+What you send (tx.py) is put on its line as a bubble too (Lines.say). This module
+never plays audio and never keys the radio.
 
 Messages to the page go out as {"type": "psk", "m": {...}}:
     hello                    what's being listened to, audio status
@@ -27,7 +28,7 @@ import time
 
 import numpy as np
 
-from . import pskdec
+from . import pskdec, pskenc, varicode
 
 FS = pskdec.FS
 LOW, HIGH = pskdec.LOW, pskdec.HIGH
@@ -53,6 +54,8 @@ DIALS = {"160m": 1_838_000, "80m": 3_580_000, "40m": 7_070_000, "30m": 10_142_00
 def dials(region=None):
     return {**DIALS, "40m": 7_040_000} if region == 1 else dict(DIALS)
 
+
+BITS = [len(varicode.ENCODE[chr(i)]) + 2 for i in range(128)]     # for the screen: how long each character takes
 
 CALL = r"(?:[A-Z0-9]{1,4}/)?(?:[A-Z]{1,2}[0-9]{1,2}|[0-9][A-Z]{1,2}[0-9])[A-Z0-9]{0,3}[A-Z](?:/[A-Z0-9]{1,4})?"
 DE_RE = re.compile(r"(?<![A-Z0-9/])DE\s")
@@ -113,6 +116,7 @@ class Piece:
     def __init__(self, n, t):
         self.n, self.t, self.last, self.raw, self.live = n, t, t, "", True
         self.goes_on = False             # it may continue the piece before it (a fade)
+        self.mine = False                # sent by us
 
 
 class Line:
@@ -142,6 +146,10 @@ class Line:
             if not text:
                 continue
             live = g[-1].live
+            if g[0].mine:
+                out.append({"id": g[0].n, "t": int(g[0].t * 1000), "from": "", "to": "", "text": text,
+                            "live": live, "cq": False, "mine": True})
+                continue
             frm, to = calls(text, known, heard)
             heard.add(frm)
             out.append({"id": g[0].n, "t": int(g[0].t * 1000), "from": frm, "to": to, "text": text,
@@ -177,7 +185,7 @@ class Lines:
             if line.pieces:
                 prev = line.pieces[-1]
                 text = " ".join(clean(prev.raw).upper().split())
-                piece.goes_on = (now - prev.last <= JOIN_SEC and abs(line.hz - c["hz"]) <= JOIN_HZ
+                piece.goes_on = (now - prev.last <= JOIN_SEC and abs(line.hz - c["hz"]) <= JOIN_HZ and not prev.mine
                                  and not OVER_RE.search(text))
             line.pieces.append(piece)
             del line.pieces[:-3 * MAX_BUBBLES]
@@ -188,6 +196,22 @@ class Lines:
         if c["snr"] is not None:
             line.snr = c["snr"]
         return line
+
+    def _near(self, hz, now):
+        near = [x for x in self.lines.values() if abs(x.hz - hz) <= SAME_HZ and now - x.last <= SAME_SEC]
+        return min(near, key=lambda x: abs(x.hz - hz), default=None)
+
+    def say(self, text, hz, now):
+        """What we're sending -> (its line, its piece)."""
+        line = self._near(hz, now)
+        if line is None:
+            line = Line(self._next(), float(hz))
+            self.lines[line.id] = line
+        piece = Piece(self._next(), now)
+        piece.mine, piece.raw = True, text
+        line.pieces.append(piece)
+        line.last = now
+        return line, piece
 
     def ended(self, still):
         """Signals the receiver no longer follows -> their lines."""
@@ -217,14 +241,15 @@ class Lines:
         b = line.bubbles(self.known)
         if not b:
             return None
-        call = b[-1]["from"]
-        if not call and not b[-1]["cq"]:     # most likely the same QSO going on (a CQ is someone new)
+        theirs = [x for x in b if not x.get("mine")]
+        call = theirs[-1]["from"] if theirs else ""
+        if theirs and not call and not theirs[-1]["cq"]:     # most likely the same QSO going on (a CQ is someone new)
             call = next((x["from"] for x in reversed(b) if x["from"]), "")
-        if not line.shown and not call and not b[-1]["cq"] and sum(len(x["text"].replace(" ", "")) for x in b) < MIN_TEXT:
+        if not line.shown and len(theirs) == len(b) and not call and not b[-1]["cq"] and sum(len(x["text"].replace(" ", "")) for x in b) < MIN_TEXT:
             return None
         line.shown = True
         return {"id": line.id, "hz": round(line.hz), "snr": line.snr, "call": call, "cq": b[-1]["cq"],
-                "busy": now - line.last <= BUSY_SEC and line.pieces[-1].live,
+                "busy": now - line.last <= BUSY_SEC and line.pieces[-1].live and not line.pieces[-1].mine,
                 "last": int(line.last * 1000), "bubbles": b[-newest:]}
 
 
@@ -249,6 +274,8 @@ class PskRx:
         self.tasks = []
         self.pos = None                  # next sample number to decode
         self.dial_hz = dial()
+        self.tx = None                   # for the screen: what Send goes out through (None = can't send)
+        self.keyed = lambda: False       # are we transmitting?
 
     # ---------------------------------------------------------------- plumbing
     def start(self):
@@ -268,7 +295,7 @@ class PskRx:
 
     def hello(self):
         device, error = self.status()
-        return {"type": "hello", "listen_only": True, "me": self.me, "device": device or "the radio's audio",
+        return {"type": "hello", "tx": self.tx, "bits": BITS, "lead": pskenc.LEAD, "baud": pskenc.BAUD, "me": self.me, "device": device or "the radio's audio",
                 "low": LOW, "high": HIGH, "error": error or None, "quiet": self.quiet}
 
     def _view(self, line, now, newest=NEWEST):
@@ -308,6 +335,12 @@ class PskRx:
         audio, self.pos = self.since(self.pos)
         if audio is None or not len(audio):
             return
+        if self.keyed():                 # only our own signal, leaking through
+            if self.lines.by_signal:
+                await self._send_changed({x.id: x for x in self.lines.ended(())}, time.time() if now is None else now)
+            if self.band.t:
+                self.band = pskdec.Band()
+            return
         moved, self.dial_hz = self.dial_hz - self.dial(), self.dial()
         if moved:                        # tuned by hand on the same band
             self.band = pskdec.Band()
@@ -331,13 +364,33 @@ class PskRx:
                 changed[x.id] = x
         if moved:
             changed.update(lines.lines)
+        await self._send_changed(changed, now)
+        for i in lines.old(now):
+            await self._out({"type": "gone", "id": i})
+
+    async def _send_changed(self, changed, now):
         for x in changed.values():
             v = self._view(x, now)
             if v and v != x.sent:
                 x.sent = v
                 await self._out({"type": "line", "line": v})
-        for i in lines.old(now):
-            await self._out({"type": "gone", "id": i})
+
+    async def say(self, text, hz):
+        """Show what we're sending -> (line, piece)."""
+        now = time.time()
+        line, piece = self.lines.say(text, hz, now)
+        await self._send_changed({line.id: line}, now)
+        return line, piece
+
+    async def said(self, line, piece, text):
+        """It's over; text = what really went out."""
+        piece.live, piece.raw, line.last = False, text, time.time()
+        if not text and piece in line.pieces:
+            line.pieces.remove(piece)
+        if line.pieces:
+            await self._send_changed({line.id: line}, line.last)
+        elif self.lines.lines.pop(line.id, None):
+            await self._out({"type": "gone", "id": line.id})
 
     # ------------------------------------------------- waterfall + input level
     async def _wf_loop(self):
@@ -364,6 +417,9 @@ class PskRx:
             if n % round(1 / WF_ROW_SEC):
                 continue
             lvl = 20 * np.log10(max(np.sqrt(np.mean(x * x)), 1e-3) / 32768)
+            if self.keyed():             # the radio mutes itself while we transmit
+                low_since = None
+                continue
             low = lvl < (QUIET_DB + (5 if self.quiet else 0))
             low_since = (low_since or time.time()) if low else None
             quiet = low_since is not None and time.time() - low_since >= QUIET_SEC

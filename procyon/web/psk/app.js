@@ -1,4 +1,4 @@
-// Procyon PSK31 screen (ProcyonEX, listen only). Lives in a frame in Procyon's
+// Procyon PSK31 screen (ProcyonEX). Lives in a frame in Procyon's
 // page: the engine's PSK31 news comes in as {procyonPsk: {...}} messages.
 // Every signal is a line: a tag over the waterfall, a row in "On the band",
 // and its turns as chat bubbles when it's picked.
@@ -24,11 +24,14 @@ addEventListener('storage', e => { if (!e.key || e.key.startsWith('procyon.')) a
 const TAG_SEC = 90;             // a signal keeps its tag over the waterfall this long after its last text
 const CQ_SEC = 180;             // "Calling CQ" shows a CQ for this long
 const SIGNAL_HZ = 31, CLICK_HZ = 45, ROWS = 176, ZOOM_HZ = 75;
-let hello = null, page = {}, picked = null, filter = 'all';
+const TX_LOW = 300, TX_HIGH = 2900;
+let hello = null, page = {}, picked = null, spot = null, filter = 'all';
 let low = 300, high = 3000;
 const lines = new Map();        // id -> {id, hz, snr, call, cq, busy, last, info, bubbles: Map}
 const pct = hz => `${(hz - low) / (high - low) * 100}%`;
 const ageSec = l => (Date.now() - l.last) / 1000;
+const onlyMe = l => [...l.bubbles.values()].every(b => b.mine);
+const label = l => l.call || (l.bubbles.size && onlyMe(l) ? 'You' : '?');
 const isCq = l => l.cq && ageSec(l) < CQ_SEC;
 const inOrder = () => [...lines.values()].sort((a, b) => a.hz - b.hz || a.id - b.id);
 
@@ -40,8 +43,12 @@ function onMessage(m, history) {
     if (history) { lines.clear(); history.forEach(addLine); if (!lines.has(picked)) picked = null; }
     renderScale();
   } else if (m.type === 'line') addLine(m.line);
-  else if (m.type === 'gone') { lines.delete(m.id); if (picked === m.id) picked = null; }
-  else if (m.type === 'clear') { lines.clear(); picked = null; ctx.clearRect(0, 0, cv.width, cv.height); }
+  else if (m.type === 'gone') {
+    if (picked === m.id) { spot = canSend() ? lines.get(m.id)?.hz ?? null : null; picked = null; }   // what you're typing keeps its frequency
+    lines.delete(m.id);
+  } else if (m.type === 'txstart') onTxStart(m);
+  else if (m.type === 'txdone') onTxDone(m);
+  else if (m.type === 'clear') { lines.clear(); picked = spot = null; ctx.clearRect(0, 0, cv.width, cv.height); }
   render();
 }
 
@@ -50,11 +57,12 @@ function addLine(n) {
   const { bubbles, ...rest } = n;
   Object.assign(l, rest);
   // these are the newest turns: a turn that was divided in two, or joined, must not stay behind
-  if (bubbles.length) for (const id of l.bubbles.keys()) if (id >= bubbles[0].id) l.bubbles.delete(id);
+  if (!bubbles.length) l.bubbles.clear();
+  else for (const id of l.bubbles.keys()) if (id >= bubbles[0].id) l.bubbles.delete(id);
   for (const b of bubbles) l.bubbles.set(b.id, b);
   while (l.bubbles.size > 40) l.bubbles.delete(l.bubbles.keys().next().value);
   lines.set(n.id, l);
-  if (picked === null) picked = n.id;       // something to read from the start
+  if (picked === null && spot === null && !$('txt').value) picked = n.id;       // something to read from the start
 }
 
 // ------------------------------------------------------------------ render
@@ -85,8 +93,8 @@ function render() {
   }, (el, l) => {
     el.className = `flag${l.call ? '' : ' un'}${isCq(l) ? ' cq' : ''}${l.id === picked ? ' on' : ''}`;
     el.style.left = pct(l.hz);
-    put(el, l.call || '?');
-    el.title = `${l.call || 'No callsign heard yet'}, ${l.hz} Hz`;
+    put(el, label(l));
+    el.title = `${l.call || (onlyMe(l) ? 'You called here' : 'No callsign heard yet')}, ${l.hz} Hz`;
   });
   put($('count'), String(all.length));
   keep($('rows'), shown, () => {
@@ -98,7 +106,7 @@ function render() {
     el.className = `row${l.call ? '' : ' un'}${isCq(l) ? ' cq' : ''}${l.busy ? ' busy' : ' idle'}${l.id === picked ? ' on' : ''}`;
     el.setAttribute('aria-pressed', l.id === picked);
     const [hz, , call, tick, db] = el.children, b = [...l.bubbles.values()].pop();
-    put(hz, String(l.hz)); put(call, l.call || '?'); put(db, fmtDb(l.snr));
+    put(hz, String(l.hz)); put(call, label(l)); put(db, fmtDb(l.snr));
     put(tick.firstElementChild, b ? b.text.replace(/\s+/g, ' ').slice(-160) : '');
     tick.classList.toggle('long', tick.scrollWidth > tick.clientWidth || tick.firstElementChild.offsetWidth > tick.clientWidth);
     el.title = `Last heard ${hhmm(l.last)} UTC`;
@@ -106,6 +114,7 @@ function render() {
   const e = $('rowsEmpty');
   e.hidden = !!shown.length;
   put(e, filter === 'cq' && all.length ? 'Nobody is calling CQ right now.' : "Listening… signals show up here as they're read.");
+  renderCompose();          // first: it changes how much room the bubbles have
   renderTalk();
 }
 
@@ -120,9 +129,13 @@ function renderTalk() {
   const l = lines.get(picked), box = $('talk');
   $('who').hidden = !l;
   $('talkEmpty').hidden = !!l;
-  $('sel').hidden = !l;
+  put($('talkEmpty'), spot === null ? 'Pick a signal on the waterfall or in the list to read it here.'
+    : `You picked ${spot} Hz. Listen a moment to be sure it's free, then call CQ from here.`);
+  $('sel').hidden = !l && spot === null;
+  $('sel').classList.toggle('spot', !l);
+  if (!l && spot !== null) { $('sel').style.left = pct(spot); $('sel').style.width = `${SIGNAL_HZ * 1.4 / (high - low) * 100}%`; }
   if (l) {
-    put($('wCall'), l.call || 'No call yet');
+    put($('wCall'), l.call || (onlyMe(l) ? 'No answer yet' : 'No call yet'));
     const where = l.info && l.info.country ? `, ${l.info.country}${distance(l.info)}` : '';
     put($('wMeta'), `${l.hz} Hz${l.snr == null ? '' : `, ${fmtDb(l.snr)} dB`}${where}`);
     $('wQrz').hidden = !l.call;
@@ -138,8 +151,8 @@ function renderTalk() {
     d.innerHTML = '<small><b></b><span></span></small><p></p>';
     return d;
   }, (el, b) => {
-    el.className = `bub${b.live ? ' live' : ''}${mine && b.to === mine ? ' me' : ''}`;
-    put(el.querySelector('b'), b.from || '?');
+    el.className = `bub${b.live ? ' live' : ''}${b.mine ? ' mine' : ''}${mine && b.to === mine ? ' me' : ''}`;
+    put(el.querySelector('b'), b.mine ? 'You' : b.from || '?');
     put(el.querySelector('span'), `${b.to ? ` to ${b.to}` : ''}, ${hhmm(b.t)}`);
     put(el.querySelector('p'), b.text);
   });
@@ -191,7 +204,7 @@ function drawRow(b64) {
 }
 
 // ------------------------------------------------------------------ clicks
-function pick(id) { picked = id; render(); }
+function pick(id) { picked = id; spot = null; render(); }
 for (const id of ['rows', 'flags']) $(id).addEventListener('click', e => {
   const b = e.target.closest('[data-k]');
   if (b) pick(+b.dataset.k);
@@ -200,6 +213,7 @@ $('wfBox').addEventListener('click', e => {
   const r = cv.getBoundingClientRect(), hz = low + (e.clientX - r.left) / r.width * (high - low);
   const near = inOrder().filter(l => Math.abs(l.hz - hz) <= CLICK_HZ).sort((a, b) => Math.abs(a.hz - hz) - Math.abs(b.hz - hz))[0];
   if (near) pick(near.id);
+  else if (canSend() && hz >= TX_LOW && hz <= TX_HIGH) { picked = null; spot = Math.round(hz); render(); }
 });
 $('seg').addEventListener('click', e => {
   const b = e.target.closest('button');
@@ -208,13 +222,127 @@ $('seg').addEventListener('click', e => {
   [...$('seg').children].forEach(x => x.classList.toggle('on', x === b));
   render();
 });
+
+// ----------------------------------------------------------------- sending
+// Nothing goes out but by Send (or Enter). The buttons above the box only write text in it.
+const post = c => parent.postMessage({ procyonPskCmd: c }, location.origin);
+const canSend = () => !!(hello && hello.tx && !hello.demo && !page.demo);
+const waiting = new Map(), going = new Map();     // id -> text (ours, not started); id -> {line, bubble, t0, ms}
+let sendN = 0, sendErr = '';
+const tag = Math.random().toString(36).slice(2, 8);
+
+function target() {             // where Send goes: the picked signal's frequency, or the picked empty spot
+  const l = lines.get(picked);
+  if (!l) return spot === null ? null : { hz: spot, call: '' };
+  if (!(Math.abs(l.tx - l.hz) <= 12)) l.tx = l.hz;       // stay put in a QSO: don't chase the other station
+  return { hz: l.tx, call: l.call || '' };
+}
+const bitsOf = c => c === '\n' ? hello.bits[13] + hello.bits[10] : hello.bits[c.charCodeAt(0)] ?? 0;
+const secondsFor = t => ([...`\n${t}\n`].reduce((n, c) => n + bitsOf(c), 0) + 2 * hello.lead + 3) / hello.baud;
+
+function helpers() {
+  const me = hello.me.call, to = target()?.call, name = hello.me.name, grid = hello.me.grid;
+  const about = [name && `Name is ${name[0]}${name.slice(1).toLowerCase()}`, grid && `grid ${grid}`].filter(Boolean).join(', ');
+  return [
+    !to && ['CQ', `CQ CQ CQ de ${me} ${me} ${me} pse k`, 'Call anyone'],
+    to && ['Call', `${to} ${to} de ${me} ${me} kn`, `Answer ${to}'s CQ`],
+    to && ['Start', `${to} de ${me} `, 'Begin your turn with both calls'],
+    about && ['About me', `${about}. `, 'Your name and grid, from Settings → Station'],
+    to && ['Over', `btu ${to} de ${me} kn`, `Hand it back to ${to}`],
+    to && ['73', `73 ${to} and thanks for the QSO. ${to} de ${me} sk`, 'Say goodbye'],
+  ].filter(Boolean);
+}
+function renderCompose() {
+  const on = canSend(), demo = page.demo || (hello && hello.demo);
+  $('compose').hidden = !on;
+  $('rxOnly').hidden = on || !hello || !!demo;
+  put($('wfHint'), on ? 'Click a caterpillar to read it, or an empty spot to call CQ there' : 'Click a caterpillar to read it');
+  if (!on) return;
+  keep($('macros'), helpers().map(([id, text, title]) => ({ id, text, title })), () => {
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'macro';
+    return b;
+  }, (el, m) => { put(el, m.id); el.dataset.text = m.text; el.title = `${m.title}. Writes: ${m.text}`; });
+  const to = target(), text = $('txt').value.trim(), busy = going.size + waiting.size > 0;
+  $('sendBtn').disabled = !to || !text;
+  put($('sendBtn'), hello.tx.test ? 'Send (test)' : 'Send');
+  $('sendBtn').title = `Goes out through ${hello.tx.to}, PTT by ${hello.tx.ptt}`;
+  $('stopTx').classList.toggle('idle', !busy);
+  const m = [], g = [...going.values()][0];
+  if (sendErr) m.push(['bad', `Not sent: ${sendErr}`]);
+  if (g) m.push(['bad', `Sending, ${Math.max(0, Math.ceil((g.t0 + g.ms - Date.now()) / 1000))} s left`]);
+  if (waiting.size) m.push(['', `${waiting.size} waiting`]);
+  if (!to) m.push(['', 'Pick a signal, or an empty spot on the waterfall']);
+  else if (text) {
+    m.push(['', `${to.call ? `To ${to.call} at` : 'At'} ${to.hz} Hz, about ${Math.round(secondsFor(text))} s`]);
+    if (!text.toUpperCase().includes(hello.me.call)) m.push(['warn', "Your call isn't in this message"]);
+  } else if (!g) m.push(['', `Sends at ${to.hz} Hz${to.call ? ` to ${to.call}` : ''}`]);
+  keep($('meter'), m.map(([cls, s], i) => ({ id: i + 1, cls, s })), () => document.createElement('span'),
+    (el, x) => { el.className = x.cls; put(el, x.s); });
+}
+function sendIt() {
+  const to = canSend() && target(), text = $('txt').value.trim();
+  if (!to || !text) return;
+  const id = `${tag}-${++sendN}`;
+  waiting.set(id, text);
+  sendErr = '';
+  $('txt').value = '';
+  post({ type: 'tx', id, text, hz: to.hz });
+  render();
+}
+function onTxStart(m) {
+  going.set(m.id, { line: m.line, bubble: m.bubble, t0: Date.now() + m.wait, ms: m.ms });
+  if (waiting.delete(m.id) && picked === null) { picked = m.line; spot = null; }     // our CQ has its own line now
+}
+function onTxDone(m) {
+  const text = waiting.get(m.id);
+  if (m.error) sendErr = m.error;
+  if (text && !$('txt').value) $('txt').value = text;        // never went out: give it back
+  waiting.delete(m.id); going.delete(m.id);
+}
+function progress() {           // the part still to go is dimmed in the bubble going out
+  for (const g of going.values()) {
+    const p = $('talk').querySelector(`[data-k="${g.line}-${g.bubble}"] p`);
+    if (!p) continue;
+    const text = p.textContent;
+    let bits = (Date.now() - g.t0) / 1000 * hello.baud - hello.lead - bitsOf('\n'), n = 0;
+    while (n < text.length && (bits -= bitsOf(text[n])) >= 0) n++;
+    const rest = document.createElement('span');
+    rest.className = 'to-go'; rest.textContent = text.slice(n);
+    p.replaceChildren(text.slice(0, n), rest);
+  }
+  if (going.size) renderCompose();
+}
+setInterval(progress, 250);
+$('macros').addEventListener('click', e => {
+  const b = e.target.closest('button'), t = $('txt');
+  if (!b) return;
+  t.value += (t.value && !/\s$/.test(t.value) ? ' ' : '') + b.dataset.text;
+  t.focus(); t.setSelectionRange(t.value.length, t.value.length);
+  renderCompose();
+});
+$('sendBtn').onclick = sendIt;
+$('stopTx').onclick = () => post({ type: 'txstop' });
+$('txt').addEventListener('input', () => { sendErr = ''; renderCompose(); });
+$('txt').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); if (!e.repeat) sendIt(); } });
+addEventListener('keydown', e => { if (e.key === 'Escape') post({ type: 'txstop' }); });
+let driveTimer = null;
+$('driveIn').addEventListener('input', () => {
+  put($('driveOut'), `${$('driveIn').value}%`);
+  clearTimeout(driveTimer);
+  driveTimer = setTimeout(() => post({ type: 'drive', v: +$('driveIn').value }), 120);
+});
+function renderDrive() {
+  if (document.activeElement !== $('driveIn')) $('driveIn').value = page.drive;
+  put($('driveOut'), `${page.drive}%`);
+}
 setInterval(render, 5000);       // tags and CQs that have grown old
 
 // ------------------------------------------------------------ Procyon link
 window.addEventListener('message', e => {
   if (e.origin !== location.origin || e.source !== parent) return;
   const d = e.data || {};
-  if (d.procyonPskPage) { page = d.procyonPskPage; render(); }
+  if (d.procyonPskPage) { page = d.procyonPskPage; renderDrive(); render(); }
   if (d.procyonPsk) onMessage(d.procyonPsk, d.history);
   if (!d.procyonPsk || d.procyonPsk.type === 'hello') renderNote();
 });

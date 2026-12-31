@@ -1,4 +1,4 @@
-"""PSK31 inside Procyon (listen only): turns, callsigns, the live receiver and the mode switch."""
+"""PSK31 inside Procyon, the listening side: turns, callsigns, the live receiver and the mode switch."""
 
 import asyncio
 import base64
