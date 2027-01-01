@@ -385,7 +385,8 @@ function tick() {
   fill.style.width = `${pos / P * 100}%`;
   fill.classList.toggle("tx", !!(S && S.tx) || isTx);
   $("#cycleLabel").textContent = `RX ${slotName(p % 2)} ${Math.floor(P - pos)}s`;
-  $("#onAirSecs").textContent = S && S.tx && (S.tx.js8 || S.tx.psk)   // no 15 s cycle: count down to its own end
+  $("#onAirSecs").textContent = S && S.tx && S.tx.live      // sent as it's typed: no end known, count up
+    ? `${Math.max(0, Math.floor(Date.now() / 1000 - S.tx.start))}s` : S && S.tx && (S.tx.js8 || S.tx.psk)   // no 15 s cycle: count down to its own end
     ? `${Math.max(0, Math.ceil(S.tx.end - Date.now() / 1000))}s` : `${Math.floor(P - pos)}s`;
   if (S && S.tx) {
     const t = S.tx;
@@ -731,7 +732,8 @@ window.addEventListener("message", (e) => {    // the PSK31 screen -> the engine
   const c = (e.data || {}).procyonPskCmd;
   if (!c || !S) return;
   // Send / Halt there (only ever on the user's click, Enter or Esc)
-  if (c.type === "tx") send({ type: "psk_tx", id: c.id, text: c.text, hz: c.hz });
+  if (c.type === "tx") send({ type: "psk_tx", id: c.id, text: c.text, hz: c.hz, live: c.live, delay: c.delay });
+  else if (c.type === "typed") send({ type: "psk_typed", id: c.id, k: c.k, text: c.text, done: c.done });
   else if (c.type === "txstop") send({ type: "halt" });
   else if (c.type === "drive") {     // its drive slider = this page's TX audio drive
     const v = Math.max(0, Math.min(100, Math.round(+c.v || 0)));

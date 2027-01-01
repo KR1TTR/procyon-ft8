@@ -1741,10 +1741,11 @@ class Engine:
             return await refuse("the demo band doesn't transmit")
         if not self.s["mycall"]:
             return await refuse("set your callsign in Settings first")
-        text = psk_tx.sendable(m.get("text", ""))
-        if not text:
+        live = bool(m.get("live"))       # send as it's typed: the text may still be empty
+        text = str(m.get("text", ""))[:4000] if live else psk_tx.sendable(m.get("text", ""))
+        if not text and not live:
             return await refuse("there's nothing to send")
-        sec = psk_tx.seconds(text)
+        sec = 0 if live else psk_tx.seconds(text)
         if sec > psk_tx.MAX_SEC:
             return await refuse(f"that would take {sec / 60:.0f} minutes on the air - {psk_tx.MAX_SEC // 60} is the most, so send it in parts")
         try:
@@ -1753,7 +1754,16 @@ class Engine:
             return await refuse("no frequency picked")
         if not psk_tx.TX_LOW <= hz <= psk_tx.TX_HIGH:
             return await refuse(f"{hz:.0f} Hz is too close to the edge of the radio's audio ({psk_tx.TX_LOW}-{psk_tx.TX_HIGH} Hz)")
-        task = self.psktx.submit({"id": rid, "text": text, "hz": hz})
+        req = {"id": rid, "text": text, "hz": hz}
+        if live:
+            try:
+                delay = max(0.0, min(30.0, float(m.get("delay", 5))))
+            except (TypeError, ValueError):
+                delay = 5.0
+            task = self.psktx.submit_live(req, delay)
+            self._psk_follow(req)
+        else:
+            task = self.psktx.submit(req)
         if self.tx_task is not task:
             self.tx_task = task          # shutdown / band change / no-tab guards wait for it
 
@@ -1762,11 +1772,30 @@ class Engine:
                     self.tx_task = None
             task.add_done_callback(done)
 
+    def _psk_follow(self, req):
+        """Sent as it's typed: tell the screen about each word that goes (from the audio's thread, maybe)."""
+        loop, x, turn = asyncio.get_running_loop(), req["live"], asyncio.Lock()
+
+        async def word(k, raw, text):
+            async with turn:             # one after another, in order
+                if "piece" in req and self.psk is not None:
+                    await self.psk.more(req["line"], req["piece"], text)
+                await self._psk_report({"type": "txword", "id": req["id"], "k": k, "raw": raw})
+
+        async def idle():
+            async with turn:
+                await self._psk_report({"type": "txidle", "id": req["id"]})
+        x.on_word = lambda k, raw: loop.call_soon_threadsafe(lambda t=x.text(): loop.create_task(word(k, raw, t)))
+        x.on_idle = lambda: loop.call_soon_threadsafe(lambda: loop.create_task(idle()))
+
     async def _psk_started(self, req, start, end):
+        live = "live" in req
+        if live:
+            req["text"] = psk_tx.sendable(req["live"].rest[:20].lstrip().split(" ")[0]) or "..."
         req["line"], req["piece"] = await self.psk.say(req["text"], req["hz"])
         await self._psk_report({"type": "txstart", "id": req["id"], "line": req["line"].id, "bubble": req["piece"].n,
-                                "hz": round(req["hz"]), "wait": int((start - time.time()) * 1000), "ms": int((end - start) * 1000)})
-        self.tx_info = {"msg": req["text"], "freq": round(req["hz"]), "start": start, "end": end, "psk": True}
+                                "hz": round(req["hz"]), "wait": int((start - time.time()) * 1000), "ms": int((end - start) * 1000), "live": live})
+        self.tx_info = {"msg": req["text"], "freq": round(req["hz"]), "start": start, "end": end, "psk": True, "live": live}
         await self.push_state()
 
     async def _psk_finished(self, req, error, stopped):
@@ -1774,12 +1803,14 @@ class Engine:
             self.tx_info = None
             if self.psk is not None:
                 text = "" if error else req["text"]
-                if stopped and not error:
+                if "live" in req:
+                    text = req["live"].text(req["end"] - req["start"] if stopped or error else None)
+                elif stopped and not error:
                     text = psk_tx.sent_part(text, req["end"] - req["start"])
                 await self.psk.said(req["line"], req["piece"], text)
             await self.push_state()
         await self._psk_report({"type": "txdone", "id": req["id"], "error": error, "stopped": stopped and not error,
-                                "bubble": req["piece"].n if "piece" in req else None})
+                                "why": req["live"].why if "live" in req else None, "bubble": req["piece"].n if "piece" in req else None})
 
     def _js8_me(self):
         """For the chat screen: your call, grid and name (Settings → Station)."""
@@ -2559,6 +2590,12 @@ class Engine:
                 await self._psk_off()
         elif t == "psk_tx":
             await self._psk_send(m)
+            return None
+        elif t == "psk_typed":           # more text for the message going out as it's typed
+            if self.psktx is not None:
+                self.psktx.typed(m.get("id"), m.get("k"), str(m.get("text", ""))[:4000], m.get("done"))
+            if self.psktx is None or m.get("id") not in self.psktx.typing:    # over already (or Procyon was restarted)
+                await self._psk_report({"type": "txdone", "id": m.get("id"), "error": None, "stopped": True})
             return None
         elif t == "fsq_squelch":
             v = m.get("db")

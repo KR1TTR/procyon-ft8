@@ -39,6 +39,7 @@ function onMessage(m, history) {
   if (m.type === 'wf') return drawRow(m.v);
   if (m.type === 'hello') {
     hello = m;
+    if (history) typed();        // connected again: is it still going?
     if (!m.demo) { low = m.low; high = m.high; }
     if (history) { lines.clear(); history.forEach(addLine); if (!lines.has(picked)) picked = null; }
     renderScale();
@@ -48,6 +49,8 @@ function onMessage(m, history) {
     lines.delete(m.id);
   } else if (m.type === 'txstart') onTxStart(m);
   else if (m.type === 'txdone') onTxDone(m);
+  else if (m.type === 'txword') onTxWord(m);
+  else if (m.type === 'txidle') { const g = going.get(m.id); if (g) g.idle = Date.now(); }
   else if (m.type === 'clear') { lines.clear(); picked = spot = null; ctx.clearRect(0, 0, cv.width, cv.height); }
   render();
 }
@@ -229,6 +232,13 @@ const post = c => parent.postMessage({ procyonPskCmd: c }, location.origin);
 const canSend = () => !!(hello && hello.tx && !hello.demo && !page.demo);
 const waiting = new Map(), going = new Map();     // id -> text (ours, not started); id -> {line, bubble, t0, ms}
 let sendN = 0, sendErr = '';
+// "Send as I type": what's in the box is what still has to go. Procyon takes it a word at a time.
+const IDLE_SEC = 10;            // the engine's: nothing to send for this long ends it
+let live = null;                // {id, k: words gone, done, hz, at: when the head start is over}
+const stored = (k, v) => { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch { return null; } };
+$('liveIn').checked = stored('procyon.pskLive') === '1';
+$('delayIn').value = stored('procyon.pskDelay') ?? '5';
+if (!$('delayIn').value) $('delayIn').value = '5';
 const tag = Math.random().toString(36).slice(2, 8);
 
 function target() {             // where Send goes: the picked signal's frequency, or the picked empty spot
@@ -264,15 +274,30 @@ function renderCompose() {
     return b;
   }, (el, m) => { put(el, m.id); el.dataset.text = m.text; el.title = `${m.title}. Writes: ${m.text}`; });
   const to = target(), text = $('txt').value.trim(), busy = going.size + waiting.size > 0;
-  $('sendBtn').disabled = !to || !text;
-  put($('sendBtn'), hello.tx.test ? 'Send (test)' : 'Send');
+  const asTyped = $('liveIn').checked;
+  $('sendBtn').disabled = live ? live.done : !to || (asTyped ? busy : !text);
+  put($('sendBtn'), live ? 'Finish' : (asTyped ? 'Start' : 'Send') + (hello.tx.test ? ' (test)' : ''));
+  $('txt').readOnly = !!(live && live.done);
+  $('txt').placeholder = live ? 'Keep typing… (Enter sends the rest and finishes)'
+    : asTyped ? 'Type, press Start and keep typing… (Enter starts, Enter again finishes)'
+    : 'Type a message… (Enter sends, Shift+Enter starts a new line)';
+  $('compose').classList.toggle('sending', !!live);
+  $('liveIn').disabled = $('delayIn').disabled = !!live;
+  $('delayBox').hidden = !asTyped;
   $('sendBtn').title = `Goes out through ${hello.tx.to}, PTT by ${hello.tx.ptt}`;
   $('stopTx').classList.toggle('idle', !busy);
   const m = [], g = [...going.values()][0];
   if (sendErr) m.push(['bad', `Not sent: ${sendErr}`]);
-  if (g) m.push(['bad', `Sending, ${Math.max(0, Math.ceil((g.t0 + g.ms - Date.now()) / 1000))} s left`]);
-  if (waiting.size) m.push(['', `${waiting.size} waiting`]);
-  if (!to) m.push(['', 'Pick a signal, or an empty spot on the waterfall']);
+  if (g && g.live) {
+    const left = g.idle && !text ? Math.max(0, Math.ceil((g.idle - Date.now()) / 1000) + IDLE_SEC) : null;
+    m.push(['bad', live && live.done ? 'Sending the rest' : left === null ? 'Sending as you type' : `Waiting for more text, stops in ${left} s`]);
+  } else if (g) m.push(['bad', `Sending, ${Math.max(0, Math.ceil((g.t0 + g.ms - Date.now()) / 1000))} s left`]);
+  if (live && !g) {
+    const s = Math.ceil((live.at - Date.now()) / 1000);
+    m.push(['warn', live.done ? 'Starting' : s > 0 ? `Starts in ${s} s` : 'Starts as soon as there is a word to send']);
+  } else if (waiting.size) m.push(['', `${waiting.size} waiting`]);
+  if (live) m.push(['', `At ${live.hz} Hz`]);
+  else if (!to) m.push(['', 'Pick a signal, or an empty spot on the waterfall']);
   else if (text) {
     m.push(['', `${to.call ? `To ${to.call} at` : 'At'} ${to.hz} Hz, about ${Math.round(secondsFor(text))} s`]);
     if (!text.toUpperCase().includes(hello.me.call)) m.push(['warn', "Your call isn't in this message"]);
@@ -280,7 +305,47 @@ function renderCompose() {
   keep($('meter'), m.map(([cls, s], i) => ({ id: i + 1, cls, s })), () => document.createElement('span'),
     (el, x) => { el.className = x.cls; put(el, x.s); });
 }
+function typed() {
+  if (live) post({ type: 'typed', id: live.id, k: live.k, text: $('txt').value, done: live.done });
+}
+function startLive() {
+  const to = canSend() && target();
+  if (!to || going.size + waiting.size) return;
+  const id = `${tag}-${++sendN}`, delay = +$('delayIn').value;
+  live = { id, k: 0, done: false, hz: to.hz, at: Date.now() + delay * 1000 };
+  waiting.set(id, '');
+  sendErr = '';
+  post({ type: 'tx', id, text: $('txt').value, hz: to.hz, live: true, delay });
+  $('txt').focus();
+  render();
+}
+function finishLive() {
+  live.done = true;
+  typed();
+  renderCompose();
+}
+function onTxWord(m) {
+  const g = going.get(m.id), t = $('txt');
+  if (g) {                      // its letters brighten in the bubble as they go
+    g.idle = null;
+    g.from = g.len; g.len += m.raw.length; g.raw = m.raw;
+    g.t0 = Math.max(Date.now() + 300, g.t0 + (hello.lead + bitsOf('\n')) / hello.baud * 1000 * (g.from ? 0 : 1));
+  }
+  progress();
+  if (!live || live.id !== m.id) return;
+  // take the word out of the box; if it was being changed just then, take out what's left of it
+  let n = 0;
+  while (n < m.raw.length && t.value[n] === m.raw[n]) n++;
+  if (n && n < m.raw.length) n += /^\S*\s?/.exec(t.value.slice(n))[0].length;
+  const [a, b] = [t.selectionStart, t.selectionEnd];
+  t.value = t.value.slice(n);
+  if (document.activeElement === t) t.setSelectionRange(Math.max(0, a - n), Math.max(0, b - n));
+  live.k = m.k;
+  typed();
+}
 function sendIt() {
+  if (live) { if (!live.done) finishLive(); return; }
+  if ($('liveIn').checked) return startLive();
   const to = canSend() && target(), text = $('txt').value.trim();
   if (!to || !text) return;
   const id = `${tag}-${++sendN}`;
@@ -291,13 +356,19 @@ function sendIt() {
   render();
 }
 function onTxStart(m) {
-  going.set(m.id, { line: m.line, bubble: m.bubble, t0: Date.now() + m.wait, ms: m.ms });
+  going.set(m.id, { line: m.line, bubble: m.bubble, t0: Date.now() + m.wait, ms: m.ms, live: m.live, len: 0, raw: '', from: 0 });
   if (waiting.delete(m.id) && picked === null) { picked = m.line; spot = null; }     // our CQ has its own line now
 }
 function onTxDone(m) {
   const text = waiting.get(m.id);
   if (m.error) sendErr = m.error;
   if (text && !$('txt').value) $('txt').value = text;        // never went out: give it back
+  if (live && live.id === m.id) {
+    const sent = going.has(m.id);
+    live = null;
+    if (!m.error && !m.stopped && !sent) sendErr = 'nothing was typed';
+    if (m.why === 'limit') sendErr = 'the rest (5 minutes is the most at a time)';
+  }
   waiting.delete(m.id); going.delete(m.id);
 }
 function progress() {           // the part still to go is dimmed in the bubble going out
@@ -305,25 +376,37 @@ function progress() {           // the part still to go is dimmed in the bubble 
     const p = $('talk').querySelector(`[data-k="${g.line}-${g.bubble}"] p`);
     if (!p) continue;
     const text = p.textContent;
+    if (g.live) {               // only the newest word can still be on its way
+      let left = (Date.now() - g.t0) / 1000 * hello.baud, k = 0;
+      const word = g.raw.trim();
+      while (k < word.length && (left -= bitsOf(word[k])) >= 0) k++;
+      const rest = document.createElement('span'), at = g.len ? text.length - word.length + k : 0;
+      rest.className = 'to-go'; rest.textContent = text.slice(at);
+      p.replaceChildren(text.slice(0, at), rest);
+      continue;
+    }
     let bits = (Date.now() - g.t0) / 1000 * hello.baud - hello.lead - bitsOf('\n'), n = 0;
     while (n < text.length && (bits -= bitsOf(text[n])) >= 0) n++;
     const rest = document.createElement('span');
     rest.className = 'to-go'; rest.textContent = text.slice(n);
     p.replaceChildren(text.slice(0, n), rest);
   }
-  if (going.size) renderCompose();
+  if (going.size || live) renderCompose();
 }
 setInterval(progress, 250);
 $('macros').addEventListener('click', e => {
   const b = e.target.closest('button'), t = $('txt');
-  if (!b) return;
+  if (!b || t.readOnly) return;
   t.value += (t.value && !/\s$/.test(t.value) ? ' ' : '') + b.dataset.text;
   t.focus(); t.setSelectionRange(t.value.length, t.value.length);
+  typed();
   renderCompose();
 });
 $('sendBtn').onclick = sendIt;
 $('stopTx').onclick = () => post({ type: 'txstop' });
-$('txt').addEventListener('input', () => { sendErr = ''; renderCompose(); });
+$('txt').addEventListener('input', () => { sendErr = ''; typed(); renderCompose(); });
+$('liveIn').addEventListener('change', () => { stored('procyon.pskLive', $('liveIn').checked ? '1' : ''); renderCompose(); });
+$('delayIn').addEventListener('change', () => stored('procyon.pskDelay', $('delayIn').value));
 $('txt').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); if (!e.repeat) sendIt(); } });
 addEventListener('keydown', e => { if (e.key === 'Escape') post({ type: 'txstop' }); });
 let driveTimer = null;

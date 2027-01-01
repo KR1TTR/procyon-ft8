@@ -363,6 +363,7 @@ Next version (in testing):
   waterfall and a line in *On the band*, and the one you pick shows as chat
   bubbles, one per turn. Type in the box and press *Send* to answer, or click
   an empty spot on the waterfall to call CQ there. *Halt* or Esc stops at once.
+  With *Send as I type* your words go out while you're still writing.
   Procyon's own modem, no other program needed.
 - **FSQ, listen only:** its own screen in the mode menu.
 - **FSQ at 6 baud reads weak signals better**, and calls no longer lose their

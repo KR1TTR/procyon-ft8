@@ -7,7 +7,7 @@
 <link rel="icon" href="/static/js8/icon.svg">
 <link rel="stylesheet" href="/static/palettes.css?v=2">
 <link rel="stylesheet" href="/static/js8/chat.css?v=25">
-<link rel="stylesheet" href="psk.css?v=5">
+<link rel="stylesheet" href="psk.css?v=6">
 </head>
 <body>
 
@@ -47,9 +47,14 @@
     <div class="compose" id="compose" hidden>
       <div class="macros" id="macros"></div>
       <textarea id="txt" rows="2" maxlength="2000" placeholder="Type a message… (Enter sends, Shift+Enter starts a new line)"></textarea>
+      <div class="live-row">
+        <label title="Your words go out while you type. Press Start and keep typing; words still in the box can be changed until their turn comes."><input type="checkbox" id="liveIn"> Send as I type</label>
+        <label id="delayBox" title="Time to type a few words before the radio starts sending">Head start
+          <select id="delayIn"><option value="0">none</option><option value="3">3 s</option><option value="5">5 s</option><option value="10">10 s</option><option value="15">15 s</option><option value="20">20 s</option></select></label>
+      </div>
       <div class="send-row">
         <div class="meter" id="meter"></div>
-        <label class="drive" title="TX audio drive - the same setting as on the FT8 screen. PSK31 needs a clean signal: keep it low enough that the radio's ALC barely moves.">
+        <label class="drive" title="TX audio drive - the same setting as on the FT8 screen. PSK31 needs a clean signal: keep it low enough that the radio's ALC hardly acts (on an Elecraft KX3: 4 bars, the 5th flickering).">
           Drive <input type="range" id="driveIn" min="0" max="100" step="1"><b id="driveOut"></b></label>
         <button class="btn danger idle" id="stopTx" title="Stop sending at once (Esc) - also drops anything still waiting">Halt</button>
         <button class="btn primary" id="sendBtn">Send</button>
@@ -59,6 +64,6 @@
 </main>
 
 <script src="/static/wfschemes.js?v=1"></script>
-<script src="app.js?v=4"></script>
+<script src="app.js?v=5"></script>
 </body>
 </html>

@@ -382,6 +382,12 @@ class PskRx:
         await self._send_changed({line.id: line}, now)
         return line, piece
 
+    async def more(self, line, piece, text):
+        """Sending as it's typed: another word has gone."""
+        if piece.live:
+            piece.raw, line.last = text, time.time()
+            await self._send_changed({line.id: line}, line.last)
+
     async def said(self, line, piece, text):
         """It's over; text = what really went out."""
         piece.live, piece.raw, line.last = False, text, time.time()

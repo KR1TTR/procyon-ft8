@@ -38,6 +38,22 @@ def _align(pcm: np.ndarray, lead: float, rate: int) -> np.ndarray:
     return pcm[n:]
 
 
+def _blocks(wave, lead: float, rate: int):
+    """The audio in 0.1 s blocks, lined up with its start time. `wave`: an array,
+    or something still being made, with read(samples) (PSK31 sent as it's typed)."""
+    block = rate // 10
+    if not hasattr(wave, "read"):
+        data = _align(wave, lead, rate)
+        for i in range(0, len(data), block):
+            yield data[i:i + block]
+        return
+    wait = max(0, int(lead * rate))
+    for i in range(0, wait, block):
+        yield np.zeros(min(block, wait - i))
+    while len(x := wave.read(block)):
+        yield x
+
+
 def match_device(name: str, names) -> str | None:
     """The device to use for a saved name: "" (system default) stays "", an
     exact match wins, and PipeWire's numbered copy of a name ("....9") counts
@@ -195,18 +211,18 @@ class PulseAudio:
             *args, stdin=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
         try:
             t0 = time.time() + 0.06                        # when the first sample plays
-            wave = _align(make_wave(rate), target - t0, rate)
-            block = rate // 10
-            for i in range(0, len(wave), block):
+            i = 0
+            for x in _blocks(make_wave(rate), target - t0, rate):
                 if halt.is_set():
                     return
+                pcm = np.clip(x * gain(), -32768, 32767).astype(np.int16)
+                proc.stdin.write(pcm.tobytes())
+                await proc.stdin.drain()
+                i += len(x)
                 # stay only ~0.3 s ahead of what's playing, so gain changes show up quickly
                 ahead = t0 + i / rate - 0.3 - time.time()
                 if ahead > 0:
                     await asyncio.sleep(ahead)
-                pcm = np.clip(wave[i:i + block] * gain(), -32768, 32767).astype(np.int16)
-                proc.stdin.write(pcm.tobytes())
-                await proc.stdin.drain()
             proc.stdin.close()
             done = asyncio.create_task(proc.wait())
             stop = asyncio.create_task(halt.wait())
@@ -352,7 +368,7 @@ class PortAudio:
         info = self.sd.query_devices(dev, "output")
         rate = int(info["default_samplerate"])
         channels = min(2, int(info["max_output_channels"]))
-        wave = make_wave(rate).astype(np.float32)
+        wave = make_wave(rate)
         stop = threading.Event()
         errors = []
 
@@ -360,13 +376,11 @@ class PortAudio:
             try:
                 with self.sd.OutputStream(device=dev, channels=channels, samplerate=rate, dtype="float32",
                                           extra_settings=self._extra(dev, "output")) as out:
-                    data = _align(wave, target - time.time() - out.latency, rate)
-                    block = rate // 10
-                    for i in range(0, len(data), block):
+                    for x in _blocks(wave, target - time.time() - out.latency, rate):
                         if stop.is_set():
                             out.abort()
                             return
-                        chunk = np.clip(data[i:i + block] * (gain() / 32768), -1, 1)
+                        chunk = np.clip(x * (gain() / 32768), -1, 1).astype(np.float32)
                         out.write(np.repeat(chunk[:, None], channels, axis=1))
             except Exception as e:  # noqa: BLE001
                 errors.append(e)
