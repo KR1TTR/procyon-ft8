@@ -735,6 +735,9 @@ window.addEventListener("message", (e) => {    // the PSK31 screen -> the engine
   if (c.type === "tx") send({ type: "psk_tx", id: c.id, text: c.text, hz: c.hz, live: c.live, delay: c.delay });
   else if (c.type === "typed") send({ type: "psk_typed", id: c.id, k: c.k, text: c.text, done: c.done });
   else if (c.type === "txstop") send({ type: "halt" });
+  else if (c.type === "logfill") send({ type: "psk_logfill", line: c.line, call: c.call });
+  else if (c.type === "log") send({ type: "psk_log", call: c.call, grid: c.grid, rst_sent: c.rst_sent, rst_rcvd: c.rst_rcvd,
+                                    name: c.name, comment: c.comment, time_on: c.time_on, freq: c.freq });
   else if (c.type === "drive") {     // its drive slider = this page's TX audio drive
     const v = Math.max(0, Math.min(100, Math.round(+c.v || 0)));
     send({ type: "tx_level", v });

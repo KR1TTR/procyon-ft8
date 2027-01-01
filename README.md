@@ -364,6 +364,7 @@ Next version (in testing):
   bubbles, one per turn. Type in the box and press *Send* to answer, or click
   an empty spot on the waterfall to call CQ there. *Halt* or Esc stops at once.
   With *Send as I type* your words go out while you're still writing.
+  *Log QSO* fills in the contact from the conversation for you to check.
   Procyon's own modem, no other program needed.
 - **FSQ, listen only:** its own screen in the mode menu.
 - **FSQ at 6 baud reads weak signals better**, and calls no longer lose their

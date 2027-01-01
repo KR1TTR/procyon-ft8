@@ -51,7 +51,9 @@ function onMessage(m, history) {
   else if (m.type === 'txdone') onTxDone(m);
   else if (m.type === 'txword') onTxWord(m);
   else if (m.type === 'txidle') { const g = going.get(m.id); if (g) g.idle = Date.now(); }
-  else if (m.type === 'clear') { lines.clear(); picked = spot = null; ctx.clearRect(0, 0, cv.width, cv.height); }
+  else if (m.type === 'logfill') return openLog(m);
+  else if (m.type === 'logged') return onLogged(m);
+  else if (m.type === 'clear') { lines.clear(); logged.clear(); picked = spot = null; ctx.clearRect(0, 0, cv.width, cv.height); }
   render();
 }
 
@@ -143,6 +145,7 @@ function renderTalk() {
     put($('wMeta'), `${l.hz} Hz${l.snr == null ? '' : `, ${fmtDb(l.snr)} dB`}${where}`);
     $('wQrz').hidden = !l.call;
     if (l.call) $('wQrz').href = `https://www.qrz.com/db/${encodeURIComponent(baseCall(l.call))}`;
+    renderLogBtn(l);
     $('sel').style.left = pct(l.hz);
     $('sel').style.width = `${SIGNAL_HZ * 1.4 / (high - low) * 100}%`;
   }
@@ -408,7 +411,63 @@ $('txt').addEventListener('input', () => { sendErr = ''; typed(); renderCompose(
 $('liveIn').addEventListener('change', () => { stored('procyon.pskLive', $('liveIn').checked ? '1' : ''); renderCompose(); });
 $('delayIn').addEventListener('change', () => stored('procyon.pskDelay', $('delayIn').value));
 $('txt').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); if (!e.repeat) sendIt(); } });
-addEventListener('keydown', e => { if (e.key === 'Escape') post({ type: 'txstop' }); });
+addEventListener('keydown', e => { if (e.key === 'Escape' && !$('logDlg').open) post({ type: 'txstop' }); });
+
+// ---------------------------------------------------------------- Log QSO
+// PSK31 is free typing, so a contact is logged when you say so. Procyon reads
+// the conversation for the call, grid, reports and name; you check them.
+const logged = new Set();       // logged since this page opened: callsigns, or '#line' where none was read
+const logKey = l => l.call || `#${l.id}`;
+let logFor = '';                // which one the form is open for
+function renderLogBtn(l) {
+  const b = $('logBtn'), done = logged.has(logKey(l));
+  b.hidden = !canSend() || !(l.call || [...l.bubbles.values()].some(x => !x.mine));
+  b.classList.toggle('done', done);
+  put(b, done ? 'Logged ✓' : 'Log QSO');
+}
+$('logBtn').onclick = () => {
+  const l = lines.get(picked);
+  if (!l) return;
+  logFor = logKey(l);
+  post({ type: 'logfill', line: l.id, call: l.call });
+};
+function openLog(m) {
+  if ($('logDlg').open) return;
+  const f = $('logForm');
+  for (const k of ['call', 'grid', 'rst_sent', 'rst_rcvd', 'name']) f[k].value = m[k] || '';
+  f.comment.value = '';
+  f.dataset.timeOn = m.time_on || Date.now();
+  f.dataset.hz = m.hz ?? '';
+  const missing = [!m.rst_sent && 'the report you sent', !m.rst_rcvd && 'the one you got'].filter(Boolean).join(' or ');
+  $('logInfo').textContent = `Started ${hhmm(+f.dataset.timeOn)} UTC. Filled in from the conversation, so check it.`
+    + (missing ? ` It didn't find ${missing}.` : '');
+  $('logErr').hidden = true;
+  $('logOk').disabled = false;
+  $('logDlg').showModal();
+  (['call', 'rst_sent', 'rst_rcvd', 'name'].map(k => f[k]).find(x => !x.value) || $('logOk')).focus();
+}
+const logError = text => { $('logErr').textContent = text; $('logErr').hidden = false; };
+$('logForm').addEventListener('submit', e => {
+  if (e.submitter?.value !== 'log') return;
+  e.preventDefault();
+  const f = $('logForm'), v = k => f[k].value.trim();
+  for (const [k, who] of [['rst_sent', 'Sent'], ['rst_rcvd', 'Rcvd']]) {
+    f[k].value = v(k).toUpperCase().replace(/N/g, '9');
+    if (v(k) && !/^[1-5][1-9]{1,2}$/.test(v(k))) return logError(`${who} should be a report like 599 (or empty).`);
+  }
+  if (v('grid') && !/^[A-R]{2}\d{2}([A-X]{2})?$/i.test(v('grid'))) return logError('Grid should look like EN80 or EN80ma (or be empty).');
+  post({ type: 'log', call: v('call'), grid: v('grid'), rst_sent: v('rst_sent'), rst_rcvd: v('rst_rcvd'), name: v('name'),
+    comment: v('comment'), time_on: +f.dataset.timeOn, freq: f.dataset.hz === '' ? undefined : +f.dataset.hz });
+  $('logOk').disabled = true;
+});
+function onLogged(m) {
+  $('logOk').disabled = false;
+  if (m.error) return logError(m.error);
+  logged.add(logFor).add(m.call);
+  $('logDlg').close();
+  render();
+}
+
 let driveTimer = null;
 $('driveIn').addEventListener('input', () => {
   put($('driveOut'), `${$('driveIn').value}%`);

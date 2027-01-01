@@ -34,7 +34,7 @@ from .js8 import tx as js8tx
 from .js8.auto import AutoReply as Js8Auto, IDLE_SEC as JS8_IDLE_SEC, base as js8auto_base, is_call as js8auto_is_call
 from .fsq.rx import FsqRx
 from .fsq import bands as fsq_bands
-from .psk import rx as psk_rx, tx as psk_tx
+from .psk import logfill as psk_logfill, rx as psk_rx, tx as psk_tx
 from .rig import Rig
 
 log = logging.getLogger("procyon")
@@ -1383,7 +1383,7 @@ class Engine:
         q.log_idx = self._add_to_log(rec, self._qso_comment(q), start, now)
 
     def _add_to_log(self, rec: dict, note: str, start, now) -> int:
-        """The parts every logged QSO shares (FT8, FT4 and JS8): our station,
+        """The parts every logged QSO shares (FT8, FT4, JS8 and PSK31): our station,
         POTA, power, the note; then the logbook, park files and companion apps."""
         rec.update(station_callsign=self.s["mycall"].upper(), my_gridsquare=self._grid().upper())
         if self.s["pota_active"] and self.s["pota_parks"]:
@@ -1407,19 +1407,26 @@ class Engine:
     JS8_CALL_RE = re.compile(r"^[A-Z0-9]{1,4}(/[A-Z0-9]{1,4})?[0-9][A-Z0-9]*(/[A-Z0-9]{1,4})?$")
     JS8_REPORT_RE = re.compile(r"^[+-]?\d{1,2}$")
 
-    def _js8_log(self, m: dict) -> dict:
-        """Log a JS8 contact the user chose to log in the chat screen ("Log QSO").
-        JS8 has no fixed QSO sequence, so this is always by hand."""
+    RST_RE = re.compile(r"^[1-5][1-9]{1,2}$")
+    CHAT_MODES = {"js8": ("JS8", {"mode": "MFSK", "submode": "JS8"}), "psk": ("PSK31", {"mode": "PSK", "submode": "PSK31"})}
+
+    def _chat_log(self, m: dict, kind: str) -> dict:
+        """Log a contact the user chose to log on the JS8 or PSK31 screen ("Log QSO").
+        These modes have no fixed QSO sequence, so this is always by hand."""
+        mode, adif_mode = self.CHAT_MODES[kind]
         call = str(m.get("call", "")).strip().upper()
         if not self.JS8_CALL_RE.match(call) or len(call) > 13:
-            return {"type": "js8", "m": {"type": "logged", "call": call, "error": f"'{call}' doesn't look like a callsign"}}
+            return {"type": kind, "m": {"type": "logged", "call": call, "error": f"'{call}' doesn't look like a callsign"}}
         grid = str(m.get("grid", "")).strip().upper()
         if grid and not re.fullmatch(r"[A-R]{2}[0-9]{2}([A-X]{2})?", grid):
             grid = ""
         reps = {}
         for k in ("rst_sent", "rst_rcvd"):
             v = str(m.get(k, "")).strip()
-            if v and self.JS8_REPORT_RE.match(v):
+            if kind == "psk":
+                if self.RST_RE.match(v):
+                    reps[k] = v
+            elif v and self.JS8_REPORT_RE.match(v):
                 n = int(v)
                 reps[k] = f"{n:+03d}"
         now = utc_now()
@@ -1436,7 +1443,7 @@ class Engine:
         except (TypeError, ValueError):
             off = 1500
         rec = {
-            "call": call, "gridsquare": grid, "mode": "MFSK", "submode": "JS8", **reps,
+            "call": call, "gridsquare": grid, **adif_mode, **reps,
             "qso_date": start.strftime("%Y%m%d"), "time_on": start.strftime("%H%M%S"),
             "qso_date_off": now.strftime("%Y%m%d"), "time_off": now.strftime("%H%M%S"),
             "band": band_of(dial), "freq": f"{(dial + off) / 1e6:.6f}",
@@ -1446,12 +1453,12 @@ class Engine:
             rec["name"] = name
         note = str(m.get("comment", "")).replace("\n", " ").strip()[:200]
         if self.s.get("log_reports_in_comment"):
-            note = " · ".join(x for x in (note, f"JS8 Sent: {reps.get('rst_sent', '?')} Rcvd: {reps.get('rst_rcvd', '?')}") if x)
+            note = " · ".join(x for x in (note, f"{mode} Sent: {reps.get('rst_sent', '?')} Rcvd: {reps.get('rst_rcvd', '?')}") if x)
         if grid:
             self.grids[call] = grid
         self._add_to_log(rec, note, start, now)
         asyncio.get_event_loop().create_task(self.push_state())
-        return {"type": "js8", "m": {"type": "logged", "call": call}}
+        return {"type": kind, "m": {"type": "logged", "call": call}}
 
     def _remote_settings(self, new: dict):
         pin = str(new.get("remote_pin", "")).strip()
@@ -2536,7 +2543,7 @@ class Engine:
             await self.push_state()
             return None
         elif t == "js8_log":
-            return self._js8_log(m)
+            return self._chat_log(m, "js8")
         elif t == "js8_count":
             # the chat screen's "how long on the air" line: the exact number of
             # frames Send would make of this text (nothing is sent)
@@ -2591,6 +2598,15 @@ class Engine:
         elif t == "psk_tx":
             await self._psk_send(m)
             return None
+        elif t == "psk_logfill":         # Log QSO pressed: what the conversation says, to check before it's logged
+            if self.psk is None:
+                return None
+            call = str(m.get("call", "")).strip().upper()[:13]
+            f = psk_logfill.fill(self.psk.lines, m.get("line"), call, self.s["mycall"].upper())
+            f["grid"] = f["grid"] or self.grids.get(call, "")
+            return {"type": "psk", "m": {"type": "logfill", "line": m.get("line"), **f}}
+        elif t == "psk_log":
+            return self._chat_log(m, "psk")
         elif t == "psk_typed":           # more text for the message going out as it's typed
             if self.psktx is not None:
                 self.psktx.typed(m.get("id"), m.get("k"), str(m.get("text", ""))[:4000], m.get("done"))

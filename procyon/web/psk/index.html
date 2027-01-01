@@ -7,7 +7,7 @@
 <link rel="icon" href="/static/js8/icon.svg">
 <link rel="stylesheet" href="/static/palettes.css?v=2">
 <link rel="stylesheet" href="/static/js8/chat.css?v=25">
-<link rel="stylesheet" href="psk.css?v=6">
+<link rel="stylesheet" href="psk.css?v=7">
 </head>
 <body>
 
@@ -41,6 +41,7 @@
     <div class="who" id="who" hidden>
       <h2 id="wCall"></h2>
       <div class="meta"><span id="wMeta"></span> <a id="wQrz" target="_blank" rel="noopener" hidden>QRZ ↗</a></div>
+      <button class="btn ghost small log-btn" id="logBtn" hidden title="Put this contact in your logbook (call, grid, reports, time)">Log QSO</button>
       <canvas class="zoom" id="zoom" width="150" height="48" title="This signal, close up"></canvas>
     </div>
     <div class="talk" id="talk"><div class="empty" id="talkEmpty">Pick a signal on the waterfall or in the list to read it here.</div></div>
@@ -63,7 +64,27 @@
   </section>
 </main>
 
+<dialog id="logDlg">
+  <form method="dialog" id="logForm">
+    <h3>Log this QSO</h3>
+    <div class="log-grid">
+      <label>Call<input name="call" required maxlength="13" autocomplete="off" spellcheck="false"></label>
+      <label>Grid<input name="grid" maxlength="6" autocomplete="off" spellcheck="false"></label>
+      <label title="The signal report you gave them">Sent<input name="rst_sent" maxlength="3" autocomplete="off" placeholder="599"></label>
+      <label title="The signal report they gave you">Rcvd<input name="rst_rcvd" maxlength="3" autocomplete="off" placeholder="599"></label>
+      <label class="wide">Name<input name="name" maxlength="30" autocomplete="off"></label>
+      <label class="wide">Note<input name="comment" maxlength="200" autocomplete="off" placeholder="optional"></label>
+    </div>
+    <p class="log-info" id="logInfo"></p>
+    <p class="log-err" id="logErr" hidden></p>
+    <div class="log-btns">
+      <button class="btn primary small" value="log" id="logOk">Log QSO</button>
+      <button class="btn ghost small" value="cancel" formnovalidate>Cancel</button>
+    </div>
+  </form>
+</dialog>
+
 <script src="/static/wfschemes.js?v=1"></script>
-<script src="app.js?v=5"></script>
+<script src="app.js?v=6"></script>
 </body>
 </html>

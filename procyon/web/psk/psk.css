@@ -111,3 +111,9 @@ body { height: 100vh; min-height: 560px; }
 .live-row input { accent-color: var(--rx); }
 .live-row select { font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--border2); border-radius: 7px; padding: 2px 5px; }
 .compose.sending textarea { border-color: var(--tx); }
+
+/* ------------------------------------------------------------- Log QSO (the form's look: js8/chat.css) */
+.who .log-btn { flex: none; color: var(--cq); border-color: color-mix(in srgb, var(--cq) 45%, transparent); }
+.who .log-btn.done { color: var(--muted); border-color: var(--border); }
+.log-info { margin: 12px 0 0; font-size: 12px; line-height: 1.5; color: var(--muted); }
+#logDlg ::placeholder { font-weight: 400; opacity: .6; }
