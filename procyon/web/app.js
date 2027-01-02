@@ -556,9 +556,9 @@ function renderBandMenu() {
 // blocks transmitting and moves the radio to the JS8 frequency). On the demo
 // band the chat screen keeps its own pretend band. Remembered per device.
 let js8On = false, js8Asked = null, js8Demo = null;
-// The Logbook beside the JS8 chat: the very same panel as on the FT8/FT4
-// screen (editing, uploads, export), moved over while the JS8 screen is up.
-// Open or closed, and its width, are remembered per device.
+// The Logbook beside the JS8 chat or the PSK31 screen: the very same panel as on
+// the FT8/FT4 screen (editing, uploads, export), moved over while one of them is
+// up. Open or closed, and its width, are remembered per device (shared by both).
 const JS8_LOG_W = 380, logbookPanel = $(".logbook"), logbookHome = logbookPanel.parentElement;
 let js8LogOpen = false, js8LogW = JS8_LOG_W;
 try {
@@ -566,16 +566,18 @@ try {
   js8LogW = +localStorage.getItem("procyon.js8LogW") || JS8_LOG_W;
 } catch { /* not stored */ }
 function placeLogbook() {
-  const show = js8On && js8LogOpen, to = show ? $("#js8Log") : logbookHome;
+  const view = js8On ? $("#js8View") : pskOn ? $("#pskView") : null;
+  const show = !!view && js8LogOpen, to = show ? $("#js8Log") : logbookHome;
+  if (view && $("#js8Log").parentElement !== view) view.append($("#js8Log"));
   if (logbookPanel.parentElement !== to) to.append(logbookPanel);
   $("#js8Log").hidden = !show;
-  $("#js8LogBtn").hidden = !js8On;
+  $("#js8LogBtn").hidden = !view;
   $("#js8LogBtn").classList.toggle("on", show);
   $("#js8LogBtn").setAttribute("aria-pressed", show);
   sizeJs8Log();
 }
 function sizeJs8Log(w = js8LogW) {      // the chat always keeps room for its panels
-  w = Math.round(Math.max(300, Math.min(innerWidth - 740, w)));
+  w = Math.round(Math.max(300, Math.min(innerWidth - (pskOn ? 830 : 740), w)));
   $("#js8Log").style.setProperty("--log-w", `${w}px`);
   return w;
 }
@@ -769,6 +771,7 @@ function showPsk(on, tell = true) {
   if (tell && S && !S.settings.demo) askPsk(on);
   document.body.classList.toggle("psk", on);
   $("#pskView").hidden = !on;
+  placeLogbook();
   const f = $("#pskFrame");
   if (on && !f.src) f.src = `/static/psk/index.html`;
   try { localStorage.setItem("procyon.pskView", on ? "1" : ""); } catch { /* not stored */ }

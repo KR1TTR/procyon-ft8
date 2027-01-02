@@ -365,6 +365,7 @@ Next version (in testing):
   an empty spot on the waterfall to call CQ there. *Halt* or Esc stops at once.
   With *Send as I type* your words go out while you're still writing.
   *Log QSO* fills in the contact from the conversation for you to check.
+  The *Logbook* button opens your logbook beside it, as on the JS8 screen.
   Procyon's own modem, no other program needed.
 - **FSQ, listen only:** its own screen in the mode menu.
 - **FSQ at 6 baud reads weak signals better**, and calls no longer lose their

@@ -117,3 +117,11 @@ body { height: 100vh; min-height: 560px; }
 .who .log-btn.done { color: var(--muted); border-color: var(--border); }
 .log-info { margin: 12px 0 0; font-size: 12px; line-height: 1.5; color: var(--muted); }
 #logDlg ::placeholder { font-weight: 400; opacity: .6; }
+
+/* the logbook open beside it, or a smaller window: the hint gets its own line */
+@media (min-width: 821px) and (max-width: 1080px) {
+  .send-row { flex-wrap: wrap; }
+  .send-row .meter { flex: 1 0 100%; }
+  .send-row .drive { margin-right: auto; }
+  .zoom { display: none; }
+}

@@ -68,7 +68,7 @@
     <span class="chip remote" id="chipRemote" hidden><span class="led"></span><span class="lbl">Remote</span></span>
     <span class="chip demo" id="chipDemo" hidden>Demo<span class="lbl"> band</span></span>
     <button class="chip pota" id="chipPota" type="button" hidden title="POTA activation - click for details and park logs">POTA <span id="potaChipCount"></span></button>
-    <button class="icon-btn log-toggle" id="js8LogBtn" type="button" aria-pressed="false" title="Show or hide your logbook beside the JS8 chat" hidden>
+    <button class="icon-btn log-toggle" id="js8LogBtn" type="button" aria-pressed="false" title="Show or hide your logbook beside this screen" hidden>
       <svg viewBox="0 0 24 24"><path d="M6 3h13v18H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2ZM8 3v18M11.5 8H16M11.5 12H16"/></svg><span>Logbook</span>
     </button>
     <button class="icon-btn" id="fullscreenBtn" title="Full screen (F11)" hidden>
@@ -253,7 +253,8 @@
      FT8/FT4 waterfall and panels (a pretend band on the demo band). -->
 <section class="js8-view" id="js8View" hidden>
   <iframe id="js8Frame" title="JS8 chat"></iframe>
-  <!-- the Logbook panel moves in here while it's open on the JS8 screen -->
+  <!-- the Logbook panel moves in here while it's open on the JS8 screen;
+       app.js moves this to the PSK31 screen when that one is up -->
   <aside class="js8-log" id="js8Log" hidden><div class="js8-log-sizer" id="js8LogSizer" title="Drag to change the width (double-click to reset)"></div></aside>
 </section>
 <!-- FSQ (experimental, ProcyonEX, listen only): its own screen, the same way -->
