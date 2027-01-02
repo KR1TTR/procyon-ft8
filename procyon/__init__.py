@@ -3,6 +3,6 @@
 Created by Justin Stapleton, KR1TTR, with Claude Code (Claude Opus 5.5).
 """
 
-__version__ = "1.2.0"
-RELEASE_DATE = "2026-12-26"
+__version__ = "1.2.1"
+RELEASE_DATE = "2027-01-02"
 AUTHORS = "Justin Stapleton, KR1TTR, with Claude Code (Claude Opus 5.5)"

@@ -2,7 +2,7 @@
 
 <img src="procyon/web/icon.svg" alt="" width="96">
 
-**Version 1.2.0** · 26 December 2026
+**Version 1.2.1** · 2 January 2027
 Created by **Justin Stapleton, KR1TTR**, with **Claude Code** (Claude Opus 5.5).
 
 A simpler, friendlier FT8 station (FT4 too, and since 1.1 JS8 keyboard chat),
@@ -355,6 +355,15 @@ across automatically on first start.)
 - **FT8, FT4 and JS8** for now; other modes are on the roadmap.
 
 ## Changes
+
+1.2.1 (2 January 2027):
+
+- **Logging fix (FT8 and FT4):** a station you picked while your last 73 or
+  RR73 to someone else was still going out was logged at once, without its
+  signal report. Now each QSO is logged when it's really finished.
+- Calling CQ while your last RR73 is still going out no longer switches
+  itself off.
+- Newer country data.
 
 1.2.0 (26 December 2026):
 

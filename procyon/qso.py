@@ -8,6 +8,7 @@
     Tx6  CQ MY GRID
 """
 
+import copy
 import time
 
 from . import ft8
@@ -24,6 +25,8 @@ class Qso:
         self.mycall = ""
         self.mygrid = ""
         self.cq_tag = ""         # "POTA" during a park activation: "CQ POTA KR1TTR EN80"
+        self.sending = False     # a message of ours is going out
+        self.left = None         # the QSO that message belongs to, if we moved on meanwhile
         self.reset()
         self.next = 5
         self.tx_enabled = False
@@ -32,6 +35,11 @@ class Qso:
         self.last_tx_period = None
 
     def reset(self):
+        # Moving on while our last message is still going out (a new station
+        # picked during the 73): keep the old QSO, so the end of that message
+        # counts for it and not for the new station.
+        if self.sending and self.left is None:
+            self.left = copy.copy(self)
         self.dxcall = ""
         self.dxgrid = ""
         self.snr = -10           # what we measured of the DX station
@@ -115,6 +123,7 @@ class Qso:
     def note_tx(self, period, msg):
         self._note("tx", period, msg)
         self.last_tx_period = period
+        self.sending, self.left = True, None
         # Remember the report as it went out: messages are rebuilt with the
         # latest signal strength, so by the time the QSO is logged our
         # measurement may differ from what they were told ("-14" sent, "-12" now).
@@ -262,6 +271,12 @@ class Qso:
         return True
 
     def after_tx(self, idx):
+        """Our message has gone out in full (not called when it was halted)."""
+        left, self.left, self.sending = self.left, None, False
+        if left is not None:
+            if idx in (3, 4):      # it completed the QSO we have since left
+                left._log()
+            return                 # the QSO in progress hasn't sent anything yet
         if idx in (3, 4):  # RR73 or 73 sent: the QSO is complete
             self.stage = 4
             self._log()
