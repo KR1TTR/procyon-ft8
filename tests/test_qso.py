@@ -43,6 +43,70 @@ def test_full_qso_when_we_answer_a_cq():
     assert not s.q.tx_enabled
 
 
+def test_station_picked_during_our_73_is_not_logged_yet():
+    """2027-01-02: K0IL was picked while the 73 to KR4QKH was going out, and
+    the end of that 73 logged K0IL before any reports were exchanged."""
+    s = Station()
+    s.q.reply(decode("CQ W9XYZ EN37", snr=5, parity=0))
+    s.q.note_tx(102, s.q.msgs[0])
+    s.q.after_tx(0)
+    s.q.on_decodes([decode("K1ABC W9XYZ +12", snr=5, period=103)], 103)
+    s.q.note_tx(104, s.q.msgs[2])
+    s.q.after_tx(2)
+    s.q.on_decodes([decode("K1ABC W9XYZ RR73", snr=5, period=105)], 105)
+    first = [("W9XYZ", "+05", "+12")]
+    assert s.logged == first
+    s.q.note_tx(106, s.q.msgs[4])
+    s.q.reply(decode("K1ABC N0XYZ EN11", snr=0, period=105))   # picked during the 73
+    s.q.after_tx(4)
+    assert s.logged == first, "the 73 was for W9XYZ, not N0XYZ"
+    assert s.q.dxcall == "N0XYZ" and s.q.tx_enabled, "and we go on to answer N0XYZ"
+    s.q.on_decodes([decode("K1ABC N0XYZ EN11", snr=-1, period=107)], 107)
+    s.q.note_tx(108, s.q.msgs[1])
+    s.q.after_tx(1)
+    s.q.on_decodes([decode("K1ABC N0XYZ R-13", snr=-1, period=109)], 109)
+    s.q.note_tx(110, s.q.msgs[3])
+    s.q.after_tx(3)
+    assert s.logged == first + [("N0XYZ", "-01", "-13")]
+
+
+def _up_to_our_rr73():
+    s = Station()
+    s.q.call_cq()
+    s.q.last_tx_period = 100
+    s.q.on_decodes([decode("K1ABC W9XYZ EN37", snr=-12, period=101)], 101)
+    s.q.note_tx(102, s.q.msgs[1])
+    s.q.after_tx(1)
+    s.q.on_decodes([decode("K1ABC W9XYZ R-08", period=103)], 103)
+    s.q.note_tx(104, s.q.msgs[3])
+    return s
+
+
+def test_moving_on_during_our_rr73_still_logs_that_qso():
+    s = _up_to_our_rr73()
+    s.q.reply(decode("CQ N0XYZ EN11", snr=0, period=103))
+    s.q.after_tx(3)
+    assert s.logged == [("W9XYZ", "-12", "-08")], "the RR73 went out in full"
+    assert s.q.dxcall == "N0XYZ" and not s.q.logged and s.q.tx_enabled
+
+
+def test_calling_cq_during_our_rr73_keeps_the_cq():
+    s = _up_to_our_rr73()
+    s.q.call_cq()
+    s.q.after_tx(3)
+    assert s.logged == [("W9XYZ", "-12", "-08")]
+    assert s.q.tx_enabled and s.q.next == 5
+
+
+def test_halted_rr73_does_not_log_anyone():
+    s = _up_to_our_rr73()
+    s.q.reply(decode("CQ N0XYZ EN11", snr=0, period=103))
+    # halted: the engine never calls after_tx for it
+    s.q.note_tx(106, s.q.msgs[0])
+    s.q.after_tx(0)
+    assert s.logged == []
+
+
 def test_full_qso_when_someone_answers_our_cq():
     s = Station()
     s.q.call_cq()
