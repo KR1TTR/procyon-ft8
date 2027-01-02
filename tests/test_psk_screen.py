@@ -61,6 +61,19 @@ def test_a_quick_answer_is_its_own_bubble():
     assert [b["from"] for b in x.view(a, 16)["bubbles"]] == ["K1ABC", "W7XYZ"]
 
 
+def test_a_signal_found_again_at_once_keeps_its_line():
+    """KM7AXG in the PSKFest recording: fading made several lines on one frequency."""
+    x = Lines()
+    for c in "CQ de KM7AXG ":
+        x.add({"id": 1, "hz": 876.0, "ch": c, "snr": 5}, 100.0)
+    for c in "KM7AXG PSE K":             # the receiver let go of signal 1 in this same step
+        x.add({"id": 2, "hz": 876.4, "ch": c, "snr": 5}, 100.0)
+    x.ended({2})
+    assert len(x.lines) == 1
+    v = x.view(next(iter(x.lines.values())), 100.0)
+    assert v["call"] == "KM7AXG" and len(v["bubbles"]) == 1, v
+
+
 def test_unknown_cq_is_not_given_the_last_call():
     x = Lines()
     a = _say(x, 1, 900.0, "W7XYZ de K1ABC K1ABC 73 sk", 10)

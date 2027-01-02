@@ -29,6 +29,7 @@ body { height: 100vh; min-height: 560px; }
 
 .p-main { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); gap: 14px; padding: 14px 20px 20px; }
 .p-main .card { overflow: hidden; }
+#clearBtn:disabled { opacity: .4; cursor: default; }
 .rows { flex: 1; overflow: auto; padding: 0 8px 10px; scrollbar-width: thin; scrollbar-color: var(--border2) transparent; }
 .row { display: grid; grid-template-columns: 44px 34px 84px minmax(0, 1fr) 32px; gap: 10px; align-items: center;
   width: 100%; padding: 9px 10px; text-align: left; font: inherit; color: inherit; background: none;
@@ -111,6 +112,16 @@ body { height: 100vh; min-height: 560px; }
 .live-row input { accent-color: var(--rx); }
 .live-row select { font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--border2); border-radius: 7px; padding: 2px 5px; }
 .compose.sending textarea { border-color: var(--tx); }
+/* "Send as I type": the words that have gone stay in place, grey. The letters you see
+   are in #txtBack, right behind the box's own see-through ones (same font and wrapping). */
+.typebox { position: relative; display: flex; }
+.typebox textarea { display: block; margin: 0; white-space: pre-wrap; overflow-wrap: break-word; }
+#txtBack { position: absolute; z-index: 1; top: 1px; left: 1px; box-sizing: border-box; padding: 9px 11px; overflow: hidden;
+  font: 500 14px var(--mono); white-space: pre-wrap; overflow-wrap: break-word; pointer-events: none; }
+#txtBack[hidden] { display: none; }
+#txtBack .gone { color: var(--faint); }
+.compose.sending textarea { color: transparent; caret-color: var(--text); }
+.compose.sending textarea::selection { color: transparent; background: color-mix(in srgb, var(--rx) 35%, transparent); }
 
 /* ------------------------------------------------------------- Log QSO (the form's look: js8/chat.css) */
 .who .log-btn { flex: none; color: var(--cq); border-color: color-mix(in srgb, var(--cq) 45%, transparent); }

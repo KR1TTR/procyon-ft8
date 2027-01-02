@@ -23,6 +23,8 @@ addEventListener('storage', e => { if (!e.key || e.key.startsWith('procyon.')) a
 // ------------------------------------------------------------------ state
 const TAG_SEC = 90;             // a signal keeps its tag over the waterfall this long after its last text
 const CQ_SEC = 180;             // "Calling CQ" shows a CQ for this long
+const stored = (k, v) => { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch { return null; } };
+const QUIET_SEC = 180;          // a station leaves the list this long after its last text
 const SIGNAL_HZ = 31, CLICK_HZ = 45, ROWS = 176, ZOOM_HZ = 75;
 const TX_LOW = 300, TX_HIGH = 2900;
 let hello = null, page = {}, picked = null, spot = null, filter = 'all';
@@ -33,7 +35,15 @@ const ageSec = l => (Date.now() - l.last) / 1000;
 const onlyMe = l => [...l.bubbles.values()].every(b => b.mine);
 const label = l => l.call || (l.bubbles.size && onlyMe(l) ? 'You' : '?');
 const isCq = l => l.cq && ageSec(l) < CQ_SEC;
-const inOrder = () => [...lines.values()].sort((a, b) => a.hz - b.hz || a.id - b.id);
+// On the list: heard lately and not cleared away. The one picked stays, and so do stations
+// you've sent to. The engine keeps them all a while longer, so one that comes back
+// has its conversation (and Log QSO still finds it).
+let cleared = +stored('procyon.pskCleared') || 0;       // Clear pressed: what was last heard before this is hidden
+const sentTo = l => [...l.bubbles.values()].some(b => b.mine);
+const moved = l => !!l.call && [...lines.values()].some(x => x !== l && x.call && baseCall(x.call) === baseCall(l.call)
+  && (x.last > l.last || x.last === l.last && x.id > l.id));          // heard on another frequency since
+const listed = l => l.id === picked || (l.busy || l.last > cleared) && (sentTo(l) || !moved(l) && (l.busy || ageSec(l) < QUIET_SEC));
+const inOrder = () => [...lines.values()].filter(listed).sort((a, b) => a.hz - b.hz || a.id - b.id);
 
 function onMessage(m, history) {
   if (m.type === 'wf') return drawRow(m.v);
@@ -67,7 +77,7 @@ function addLine(n) {
   for (const b of bubbles) l.bubbles.set(b.id, b);
   while (l.bubbles.size > 40) l.bubbles.delete(l.bubbles.keys().next().value);
   lines.set(n.id, l);
-  if (picked === null && spot === null && !$('txt').value) picked = n.id;       // something to read from the start
+  if (picked === null && spot === null && !$('txt').value && listed(l)) picked = n.id;       // something to read from the start
 }
 
 // ------------------------------------------------------------------ render
@@ -118,6 +128,7 @@ function render() {
   });
   const e = $('rowsEmpty');
   e.hidden = !!shown.length;
+  $('clearBtn').disabled = !all.some(l => !l.busy);
   put(e, filter === 'cq' && all.length ? 'Nobody is calling CQ right now.' : "Listening… signals show up here as they're read.");
   renderCompose();          // first: it changes how much room the bubbles have
   renderTalk();
@@ -215,6 +226,13 @@ for (const id of ['rows', 'flags']) $(id).addEventListener('click', e => {
   const b = e.target.closest('[data-k]');
   if (b) pick(+b.dataset.k);
 });
+$('clearBtn').onclick = () => {
+  cleared = Math.max(cleared, ...[...lines.values()].map(l => l.last));
+  stored('procyon.pskCleared', String(cleared));
+  const l = lines.get(picked);  // a contact you're in, or something half typed, isn't touched
+  if (l && !l.busy && !$('txt').value && !going.size && !waiting.size && !sentTo(l)) picked = null;
+  render();
+};
 $('wfBox').addEventListener('click', e => {
   const r = cv.getBoundingClientRect(), hz = low + (e.clientX - r.left) / r.width * (high - low);
   const near = inOrder().filter(l => Math.abs(l.hz - hz) <= CLICK_HZ).sort((a, b) => Math.abs(a.hz - hz) - Math.abs(b.hz - hz))[0];
@@ -235,10 +253,12 @@ const post = c => parent.postMessage({ procyonPskCmd: c }, location.origin);
 const canSend = () => !!(hello && hello.tx && !hello.demo && !page.demo);
 const waiting = new Map(), going = new Map();     // id -> text (ours, not started); id -> {line, bubble, t0, ms}
 let sendN = 0, sendErr = '';
-// "Send as I type": what's in the box is what still has to go. Procyon takes it a word at a time.
+// "Send as I type": Procyon takes the text a word at a time. Words that have gone stay
+// where they are in the box, greyed out and locked; what's after them still has to go.
 const IDLE_SEC = 10;            // the engine's: nothing to send for this long ends it
 let live = null;                // {id, k: words gone, done, hz, at: when the head start is over}
-const stored = (k, v) => { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch { return null; } };
+let sent = '', wasRest = '';    // the locked words at the start of the box; what stood after them
+const rest = () => $('txt').value.slice(sent.length);
 $('liveIn').checked = stored('procyon.pskLive') === '1';
 $('delayIn').value = stored('procyon.pskDelay') ?? '5';
 if (!$('delayIn').value) $('delayIn').value = '5';
@@ -276,7 +296,7 @@ function renderCompose() {
     b.type = 'button'; b.className = 'macro';
     return b;
   }, (el, m) => { put(el, m.id); el.dataset.text = m.text; el.title = `${m.title}. Writes: ${m.text}`; });
-  const to = target(), text = $('txt').value.trim(), busy = going.size + waiting.size > 0;
+  const to = target(), text = rest().trim(), busy = going.size + waiting.size > 0;
   const asTyped = $('liveIn').checked;
   $('sendBtn').disabled = live ? live.done : !to || (asTyped ? busy : !text);
   put($('sendBtn'), live ? 'Finish' : (asTyped ? 'Start' : 'Send') + (hello.tx.test ? ' (test)' : ''));
@@ -284,8 +304,10 @@ function renderCompose() {
   $('txt').placeholder = live ? 'Keep typing… (Enter sends the rest and finishes)'
     : asTyped ? 'Type, press Start and keep typing… (Enter starts, Enter again finishes)'
     : 'Type a message… (Enter sends, Shift+Enter starts a new line)';
+  $('txt').rows = asTyped ? 3 : 2;
   $('compose').classList.toggle('sending', !!live);
   $('liveIn').disabled = $('delayIn').disabled = !!live;
+  renderSent();
   $('delayBox').hidden = !asTyped;
   $('sendBtn').title = `Goes out through ${hello.tx.to}, PTT by ${hello.tx.ptt}`;
   $('stopTx').classList.toggle('idle', !busy);
@@ -308,8 +330,46 @@ function renderCompose() {
   keep($('meter'), m.map(([cls, s], i) => ({ id: i + 1, cls, s })), () => document.createElement('span'),
     (el, x) => { el.className = x.cls; put(el, x.s); });
 }
+// A text box can't show two colours: while sending live its own letters are see-through,
+// and the same text behind it shows them, the words that have gone in grey.
+function renderSent() {
+  const t = $('txt'), b = $('txtBack');
+  b.hidden = !live;
+  if (!live) return;
+  put(b.firstElementChild, sent);
+  put(b.lastElementChild, rest() + '\u200b');     // (a last empty line counts too)
+  b.style.width = `${t.clientWidth}px`; b.style.height = `${t.clientHeight}px`;
+  b.scrollTop = t.scrollTop;
+}
+$('txt').addEventListener('scroll', renderSent);
+new ResizeObserver(renderSent).observe($('txt'));
+// The words that have gone can't be changed: typing there lands just after them instead.
+function keepOffSent(e) {
+  const t = $('txt'), n = sent.length, ctrl = e.ctrlKey || e.metaKey;
+  if (!n || e.isComposing || (ctrl && !/^(v|x|backspace|delete)$/i.test(e.key))) return;
+  if (!ctrl && e.key.length > 1 && !/^(Backspace|Delete|Enter|Unidentified|Process)$/.test(e.key)) return;
+  const [a, b] = [t.selectionStart, t.selectionEnd];
+  if (a < n) t.setSelectionRange(n, Math.max(n, b));
+  if (e.key === 'Backspace' && b <= n || e.key === 'Delete' && a < b && b <= n) e.preventDefault();
+}
+function insertAfterSent(e) {   // pasted, or typed by an on-screen keyboard
+  const t = $('txt'), n = sent.length, text = e.inputType === 'insertLineBreak' ? '\n' : e.data;
+  if (!n || e.isComposing || t.selectionStart >= n || !text || !e.inputType.startsWith('insert')) return;
+  e.preventDefault();
+  t.setSelectionRange(n, Math.max(n, t.selectionEnd));
+  document.execCommand('insertText', false, text);
+}
+function restoreSent() {        // changed all the same (undo, dropped text ...): put them back
+  const t = $('txt');
+  if (!t.value.startsWith(sent)) {
+    let n = 0;
+    while (n < wasRest.length && n < t.value.length && t.value.at(-1 - n) === wasRest.at(-1 - n)) n++;
+    t.value = sent + (n ? wasRest.slice(-n) : '');
+  }
+  wasRest = rest();
+}
 function typed() {
-  if (live) post({ type: 'typed', id: live.id, k: live.k, text: $('txt').value, done: live.done });
+  if (live) post({ type: 'typed', id: live.id, k: live.k, text: rest(), done: live.done });
 }
 function startLive() {
   const to = canSend() && target();
@@ -317,7 +377,7 @@ function startLive() {
   const id = `${tag}-${++sendN}`, delay = +$('delayIn').value;
   live = { id, k: 0, done: false, hz: to.hz, at: Date.now() + delay * 1000 };
   waiting.set(id, '');
-  sendErr = '';
+  sendErr = ''; sent = ''; wasRest = $('txt').value;
   post({ type: 'tx', id, text: $('txt').value, hz: to.hz, live: true, delay });
   $('txt').focus();
   render();
@@ -336,15 +396,20 @@ function onTxWord(m) {
   }
   progress();
   if (!live || live.id !== m.id) return;
-  // take the word out of the box; if it was being changed just then, take out what's left of it
-  let n = 0;
-  while (n < m.raw.length && t.value[n] === m.raw[n]) n++;
-  if (n && n < m.raw.length) n += /^\S*\s?/.exec(t.value.slice(n))[0].length;
-  const [a, b] = [t.selectionStart, t.selectionEnd];
-  t.value = t.value.slice(n);
-  if (document.activeElement === t) t.setSelectionRange(Math.max(0, a - n), Math.max(0, b - n));
+  // grey the word out; if it was being changed just then, the box shows what really went
+  const now = rest(), to = sent.length + m.raw.length;
+  if (!now.startsWith(m.raw)) {
+    let n = 0;
+    while (n < m.raw.length && now[n] === m.raw[n]) n++;
+    if (n) n += /^\S*\s?/.exec(now.slice(n))[0].length;
+    const d = m.raw.length - n, [a, b] = [t.selectionStart, t.selectionEnd];
+    t.value = sent + m.raw + now.slice(n);
+    if (document.activeElement === t) t.setSelectionRange(Math.max(to, a + d), Math.max(to, b + d));
+  }
+  sent += m.raw; wasRest = rest();
   live.k = m.k;
   typed();
+  renderCompose();
 }
 function sendIt() {
   if (live) { if (!live.done) finishLive(); return; }
@@ -367,9 +432,14 @@ function onTxDone(m) {
   if (m.error) sendErr = m.error;
   if (text && !$('txt').value) $('txt').value = text;        // never went out: give it back
   if (live && live.id === m.id) {
-    const sent = going.has(m.id);
+    const started = going.has(m.id);
     live = null;
-    if (!m.error && !m.stopped && !sent) sendErr = 'nothing was typed';
+    const t = $('txt'), n = sent.length, [a, b] = [t.selectionStart, t.selectionEnd];
+    if (n) {                    // only what didn't go stays in the box
+      t.value = rest(); sent = '';
+      if (document.activeElement === t) t.setSelectionRange(Math.max(0, a - n), Math.max(0, b - n));
+    }
+    if (!m.error && !m.stopped && !started) sendErr = 'nothing was typed';
     if (m.why === 'limit') sendErr = 'the rest (5 minutes is the most at a time)';
   }
   waiting.delete(m.id); going.delete(m.id);
@@ -401,15 +471,18 @@ $('macros').addEventListener('click', e => {
   const b = e.target.closest('button'), t = $('txt');
   if (!b || t.readOnly) return;
   t.value += (t.value && !/\s$/.test(t.value) ? ' ' : '') + b.dataset.text;
+  wasRest = rest();
   t.focus(); t.setSelectionRange(t.value.length, t.value.length);
   typed();
   renderCompose();
 });
 $('sendBtn').onclick = sendIt;
 $('stopTx').onclick = () => post({ type: 'txstop' });
-$('txt').addEventListener('input', () => { sendErr = ''; typed(); renderCompose(); });
+$('txt').addEventListener('input', e => { sendErr = ''; if (!e.isComposing) restoreSent(); typed(); renderCompose(); });
 $('liveIn').addEventListener('change', () => { stored('procyon.pskLive', $('liveIn').checked ? '1' : ''); renderCompose(); });
 $('delayIn').addEventListener('change', () => stored('procyon.pskDelay', $('delayIn').value));
+$('txt').addEventListener('keydown', keepOffSent);
+$('txt').addEventListener('beforeinput', insertAfterSent);
 $('txt').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); if (!e.repeat) sendIt(); } });
 addEventListener('keydown', e => { if (e.key === 'Escape' && !$('logDlg').open) post({ type: 'txstop' }); });
 

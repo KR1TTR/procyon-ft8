@@ -176,7 +176,9 @@ class Lines:
             line, piece = self.by_signal[c["id"]]
         else:
             near = [x for x in self.lines.values() if abs(x.hz - c["hz"]) <= SAME_HZ and now - x.last <= SAME_SEC
-                    and not (x.pieces and x.pieces[-1].live)]
+                    and not (x.pieces and x.pieces[-1].live and x.pieces[-1].mine)]
+            # (its last signal may still count as live: lost and found again in the same
+            # moment. The receiver never follows two signals this close together.)
             line = min(near, key=lambda x: abs(x.hz - c["hz"]), default=None)
             if line is None:
                 line = Line(self._next(), c["hz"])
