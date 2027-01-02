@@ -361,7 +361,8 @@ Next version (in testing):
 - **PSK31:** pick *PSK31* in the mode menu. Procyon reads every
   PSK31 signal in the passband at once: each has its callsign over the
   waterfall and a line in *On the band*, and the one you pick shows as chat
-  bubbles, one per turn. Type in the box and press *Send* to answer, or click
+  bubbles, one per turn. Contest stations that leave out the "de" are named
+  too. Type in the box and press *Send* to answer, or click
   an empty spot on the waterfall to call CQ there. *Halt* or Esc stops at once.
   With *Send as I type* your words go out while you're still writing.
   *Log QSO* fills in the contact from the conversation for you to check.

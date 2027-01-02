@@ -62,6 +62,9 @@ DE_RE = re.compile(r"(?<![A-Z0-9/])DE\s")
 TO_RE = re.compile(rf"(?<![A-Z0-9/])({CALL})\s+DE\s")
 ONE_RE = re.compile(rf"(?<![A-Z0-9/])({CALL})(?=[^A-Z0-9/]|$)")
 CQ_RE = re.compile(r"(?<![A-Z0-9])CQ(?![A-Z0-9])")
+NOT_A_CQ = re.compile(r"(?<![A-Z0-9])(?:UR|YOUR|THE|MY|FOR|FER|HIS|A)\s+$")   # "tnx for the CQ"
+RST_RE = re.compile(r"(?<![A-Z0-9.])5[1-9N][9N](?![A-Z0-9.])")
+OVER_WORDS = {"PSE", "K", "KN", "SK", "BK", "AR"}
 OVER_RE = re.compile(r"(?:\b(?:P?SE\s+)?K|\b[KS]K|\bKN|\bBTU|\bBK)\W*$")      # "over to you" / "the end"
 
 log = logging.getLogger("procyon.psk")
@@ -87,15 +90,57 @@ def clean(raw):
     return re.sub(r" *\n *(?:\n *)+", "\n\n", text).strip()
 
 
-def calls(text, known=lambda call: True, heard=()):
+def _without_de(t, known, heard, over, said):
+    """(from, to) of a turn with no "de" in it, as contest stations often send:
+    "CQ CQ WW5L WW5L Test", "KE8JVX KE8JVX", "WF4RC 599 LA NR 3028 WW5L"."""
+    words = [w.strip(".,;:!-=") for w in t.split()]
+    words = [w for w in words if len(w) > 1 or w == "K"]                 # (stray letters: a signal's first moment)
+
+    def good(w):                         # (DE8XYM: a "de N8XYM" that lost letters; nobody sends with such a call)
+        return bool(re.fullmatch(CALL, w)) and not re.match(r"DE\d", w) and known(w)
+    call = [good(w) for w in words]
+    cqs = set()
+    for m in CQ_RE.finditer(t):          # the calls after "CQ", or after "CQ contest name"
+        other, got = 0, False
+        for w in [] if NOT_A_CQ.search(t[:m.start()]) else re.finditer(r"\S+", t[m.end():]):
+            c = w.group().strip(".,;:!-=")
+            if good(c):
+                got = True
+                if m.end() + w.end() < len(t) or said(c) > 1 or c in heard:
+                    cqs.add(c)
+            elif got:
+                break
+            elif c != "CQ":
+                other += 1
+                if other > 3:
+                    break
+    if cqs:
+        return max(sorted(cqs), key=said), ""
+    if not over or not any(call):        # the rest can't be told before the turn is over: "W1AW W1AW" + "de K1ABC"?
+        return "", ""
+    c = max((w for w, ok in zip(words, call) if ok), key=lambda c: (sum(w in c for w in words), said(c)))
+    parts = [w for w in words if w not in OVER_WORDS]
+    if len(parts) > 1 and all(w in c for w in parts):
+        return c, ""                     # nothing but one call, over and over: whoever answers a CQ
+    while words and words[-1] in OVER_WORDS:
+        words.pop()
+    first, last = words[0], words[-1]
+    if call[0] and call[len(words) - 1] and first != last and last in heard and RST_RE.search(t):
+        return last, first               # a contest report
+    return "", ""
+
+
+def calls(text, known=lambda call: True, heard=(), over=False):
     """(from, to) of one turn, by its "W1AW de K1ABC". The call said to be sending
     most often wins (one letter can come in wrong). A call said once, at the very
     end, may be missing letters (still coming in, or faded out), so it only counts
-    if it was `heard` before."""
+    if it was `heard` before. `over`: the turn has ended."""
     t = " ".join(text.upper().split())
 
     def said(c):
         return len(re.findall(rf"(?<![A-Z0-9/]){re.escape(c)}(?![A-Z0-9/])", t))
+    if not DE_RE.search(t):
+        return _without_de(t, known, heard, over, said)
     sends = {}
     for de in DE_RE.finditer(t):         # the calls right after "de"; the first may be garbled
         for i, word in enumerate(re.finditer(r"\S+", t[de.end():])):
@@ -150,7 +195,7 @@ class Line:
                 out.append({"id": g[0].n, "t": int(g[0].t * 1000), "from": "", "to": "", "text": text,
                             "live": live, "cq": False, "mine": True})
                 continue
-            frm, to = calls(text, known, heard)
+            frm, to = calls(text, known, heard, over=not live)
             heard.add(frm)
             out.append({"id": g[0].n, "t": int(g[0].t * 1000), "from": frm, "to": to, "text": text,
                         "live": live, "cq": bool(CQ_RE.search(text.upper()))})

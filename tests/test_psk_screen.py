@@ -28,6 +28,41 @@ def test_who_is_sending_to_whom():
     assert calls("de QQ1ABC QQ1ABC k", known=lambda c: not c.startswith("QQ")) == ("", "")
 
 
+def test_contest_stations_without_de():
+    """As heard in the PSKFest of 2027-01-02, garbled letters and all."""
+    assert calls("CQ CQ WW5L WW5L PSKFest Test") == ("WW5L", "")
+    assert calls("e e \nCQ CQ WW5L WL PlKle et Tey") == ("WW5L", "")
+    assert calls("o CQ PSKFEST CQ PSKFESE KM7AXG KM7AXG  Ka") == ("KM7AXG", "")
+    assert calls("KE8JVX KE8JVX", over=True) == ("KE8JVX", "")
+    assert calls("XB N6XB N6XB K", over=True) == ("N6XB", "")
+    assert calls("KE8JVX KE8JVX") == ("", "")                            # "de ..." may still follow
+    assert calls("WF4RC 599 LA NR 3028 LA NR 3028  WW5L", heard={"WW5L"}, over=True) == ("WW5L", "WF4RC")
+    assert calls("i\nWF4RC 599 LA NR 3028  WW5L", heard={"WW5L"}, over=True) == ("WW5L", "WF4RC")
+    assert calls("M7AXG KM7AXG PSE K-", over=True) == ("KM7AXG", "")
+    assert calls("CQ CQ de8XYM XYM\nCQ CQ ie N8XYM G mXYM\nPSE", over=True) == ("N8XYM", "")
+    # nobody to name: the call in it is the one being called, or may be cut short
+    assert calls("W4BZM UR STATE? UR STATE?", heard={"WW5L"}, over=True) == ("", "")
+    assert calls("N6XB N6XB AGN? AGN?", over=True) == ("", "")
+    assert calls("W9YV de  AXG TNX 73 gl", over=True) == ("", "W9YV")
+    assert calls("WF4RC 599 LA NR 3028 WW5L", over=True) == ("", "")
+    assert calls("CQ CQ KM7AX") == ("", "")
+    assert calls("tnx for the cq W1AW good to see you", over=True) == ("", "")
+    assert calls("btu W1AW pse k", over=True) == ("", "")
+    assert calls("K1ABC K1ABC de W1AW W1AW", over=True) == ("W1AW", "K1ABC")
+
+
+def test_an_answer_is_named_when_it_ends():
+    x = Lines()
+    a = _say(x, 1, 900.0, "CQ CQ WW5L WW5L Test", 10)
+    x.ended(set())
+    _say(x, 2, 900.0, "KE8JVX KE8JVX", 20)
+    assert [b["from"] for b in x.view(a, 21)["bubbles"]] == ["WW5L", ""]
+    x.ended(set())
+    _say(x, 3, 900.0, "KE8JVX 599 LA LA WW5L k", 40)
+    x.ended(set())
+    assert [b["from"] for b in x.view(a, 43)["bubbles"]] == ["WW5L", "KE8JVX", "WW5L"]
+
+
 def _say(lines, n, hz, text, now, sec=2):
     for i, c in enumerate(text):
         line = lines.add({"id": n, "hz": hz, "ch": c, "snr": -5}, now + sec * i / len(text))
